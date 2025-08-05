@@ -2,5 +2,5 @@ rm -rf .venv
 uv venv --python=3.9
 source .venv/bin/activate
 
-uv pip install -r CBraMod/requirements.txt
 uv pip install -r tent/requirements.txt
+uv pip install -r CBraMod/requirements.txt
