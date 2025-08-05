@@ -1,4 +1,4 @@
-# TTT for EEG
+# TTA for EEG
 
 ## Enviroment
 
