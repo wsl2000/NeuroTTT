@@ -1,0 +1,32 @@
+# TTT for EEG
+
+## Enviroment
+
+1. Install `uv`.
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+2. Init the enviroment.
+
+```bash
+bash init_env.sh
+```
+
+3. Activate the enviroment.
+```bash
+source .venv/bin/activate
+```
+
+4. Deactivate the enviroment.
+```bash
+deactivate
+```
+
+## Submit jobs to the cluster
+Use `./r ${YOUR_COMMAND}` to submit your shell scripts. E.g., if you want to run `bash myscripts.sh arg1 arg2` on the cluster, simply run
+
+```bash
+./r bash myscripts.sh arg1 arg2
+```
