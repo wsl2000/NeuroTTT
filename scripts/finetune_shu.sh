@@ -19,7 +19,7 @@ python CBraMod/finetune_main.py \
     \
     --downstream_dataset SHU-MI \
     --datasets_dir ${DATASET_PROCESSED_SHU} \
-    --num_of_classes 9 \
+    --num_of_classes 2 \
     --model_dir ${MODEL_WEIGHTS_ROOT} \
     --use_pretrained_weights True \
     --foundation_dir ${PRETRAINED_WEIGHTS} \
