@@ -18,44 +18,44 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 'tent'))
 
 logger = logging.getLogger(__name__)
 
-def binary_entropy_from_logits(logits, eps=1e-8):
-    """Calculate the entropy loss for binary classification"""
-    p = torch.sigmoid(logits)
-    ent = -(p * torch.log(p + eps) + (1 - p) * torch.log(1 - p + eps))
-    return ent   # shape [B]
+# def binary_entropy_from_logits(logits, eps=1e-8):
+#     """Calculate the entropy loss for binary classification"""
+#     p = torch.sigmoid(logits)
+#     ent = -(p * torch.log(p + eps) + (1 - p) * torch.log(1 - p + eps))
+#     return ent   # shape [B]
 
-class BinaryTent(tent.Tent):
-    """Tent for binary classification: use binary entropy for adaptation"""
-    def forward(self, x):
-        # 1. Forward
-        logits = self.model(x)
+# class BinaryTent(tent.Tent):
+#     """Tent for binary classification: use binary entropy for adaptation"""
+#     def forward(self, x):
+#         # 1. Forward
+#         logits = self.model(x)
 
-        # 2. Calculate unsupervised loss
-        loss = binary_entropy_from_logits(logits).mean()
+#         # 2. Calculate unsupervised loss
+#         loss = binary_entropy_from_logits(logits).mean()
 
-        # 3. One-step gradient update
-        self.optimizer.zero_grad()
-        loss.backward()
-        self.optimizer.step()
+#         # 3. One-step gradient update
+#         self.optimizer.zero_grad()
+#         loss.backward()
+#         self.optimizer.step()
 
-        # 4. If episodic=True, restore parameters after each batch
-        if self.episodic:
-            self.reset()
+#         # 4. If episodic=True, restore parameters after each batch
+#         if self.episodic:
+#             self.reset()
 
-        # 5. Return logits for external evaluation
-        return logitsse
+#         # 5. Return logits for external evaluation
+#         return logits
 
-def setup_tent_binary(model, args):
-    """Set up the Tent model for binary classification"""
-    model = tent.configure_model(model)
-    params, param_names = tent.collect_params(model)
-    optimizer = setup_optimizer(params, args)
-    tent_model = BinaryTent(model, optimizer, steps=args.steps, episodic=args.episodic)
-    tent.check_model(tent_model)
-    logger.info(f"model for adaptation: %s", model)
-    logger.info(f"params for adaptation: %s", param_names)
-    logger.info(f"optimizer for adaptation: %s", optimizer)
-    return tent_model
+# def setup_tent_binary(model, args):
+#     """Set up the Tent model for binary classification"""
+#     model = tent.configure_model(model)
+#     params, param_names = tent.collect_params(model)
+#     optimizer = setup_optimizer(params, args)
+#     tent_model = BinaryTent(model, optimizer, steps=args.steps, episodic=args.episodic)
+#     tent.check_model(tent_model)
+#     logger.info(f"model for adaptation: %s", model)
+#     logger.info(f"params for adaptation: %s", param_names)
+#     logger.info(f"optimizer for adaptation: %s", optimizer)
+#     return tent_model
 
 def setup_tent(model, args):
     model = tent.configure_model(model)
@@ -92,7 +92,7 @@ def run_binary_classification(args, load_dataset_class, model_class):
     model = model_class(args)
     
     if args.test_time_method == 'tent':
-        model = setup_tent_binary(model, args)
+        model = setup_tent(model, args)
         # train mode
         model.train()
     elif args.test_time_method == 'source':
