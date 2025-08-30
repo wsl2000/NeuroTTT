@@ -3,7 +3,7 @@ DATASET_PROCESSED_ROOT="${DATASET_ROOT}/processed/"
 
 DATASET_PROCESSED_SHU="${DATASET_PROCESSED_ROOT}/SHU/"
 
-PRETRAINED_WEIGHTS="./model_weights/epoch5_acc_0.61534_pr_0.66480_roc_0.67688.pth"
+PRETRAINED_WEIGHTS="./model_weights/shu/epoch5_acc_0.61534_pr_0.66480_roc_0.67688.pth"
 
 # echo "Testing SHU-MI with source"
 # python test_time_main.py \
