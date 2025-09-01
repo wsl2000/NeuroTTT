@@ -93,8 +93,6 @@ def run_binary_classification(args, load_dataset_class, model_class):
     
     if args.test_time_method == 'tent':
         model = setup_tent(model, args)
-        # train mode
-        model.train()
     elif args.test_time_method == 'source':
         model = setup_source(model)
     else:

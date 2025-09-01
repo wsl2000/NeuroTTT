@@ -129,6 +129,9 @@ def check_model(model):
     param_grads = [p.requires_grad for p in model.parameters()]
     has_any_params = any(param_grads)
     has_all_params = all(param_grads)
+    # Check the frozen parameters
+    # for name, param in model.named_parameters():
+    #     print(f"Requires_grad: {param.requires_grad}, Parameter: {name}")
     assert has_any_params, "tent needs params to update: " \
                            "check which require grad"
     assert not has_all_params, "tent should not update all params: " \
