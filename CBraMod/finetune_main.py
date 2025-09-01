@@ -11,11 +11,18 @@ from models import model_for_faced, model_for_seedv, model_for_physio, model_for
     model_for_speech, model_for_mumtaz, model_for_seedvig, model_for_stress, model_for_tuev, model_for_tuab, \
     model_for_bciciv2a, model_for_chisco
 
+def str2bool(v):
+    if v.lower() in ('yes', 'true', 't', 'y', '1'):
+        return True
+    elif v.lower() in ('no', 'false', 'f', 'n', '0'):
+        return False
+    else:
+        raise argparse.ArgumentTypeError('Boolean value expected.')
 
 def main():
     parser = argparse.ArgumentParser(description='Big model downstream')
     parser.add_argument('--seed', type=int, default=3407, help='random seed (default: 0)')
-    parser.add_argument('--cuda', type=int, default=1, help='cuda number (default: 1)')
+    parser.add_argument('--cuda', type=int, default=0, help='cuda number (default: 1)')
     parser.add_argument('--epochs', type=int, default=50, help='number of epochs (default: 5)')
     parser.add_argument('--batch_size', type=int, default=32, help='batch size for training (default: 32)')
     parser.add_argument('--lr', type=float, default=1e-4, help='learning rate (default: 1e-3)')
@@ -32,11 +39,11 @@ def main():
     # avgpooling_patch_reps: use average pooling for patch features;
 
     """############ Downstream dataset settings ############"""
-    parser.add_argument('--downstream_dataset', type=str, default='FACED',
+    parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='[FACED, SEED-V, PhysioNet-MI, SHU-MI, ISRUC, CHB-MIT, BCIC2020-3, Mumtaz2016, '
                              'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco]')
     parser.add_argument('--datasets_dir', type=str,
-                        default='/data/datasets/BigDownstream/Faced/processed',
+                        default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
                         help='datasets_dir')
     parser.add_argument('--num_of_classes', type=int, default=9, help='number of classes')
     parser.add_argument('--model_dir', type=str, default='/data/wjq/models_weights/Big/BigFaced', help='model_dir')
@@ -44,8 +51,9 @@ def main():
 
     parser.add_argument('--num_workers', type=int, default=16, help='num_workers')
     parser.add_argument('--label_smoothing', type=float, default=0.1, help='label_smoothing')
-    parser.add_argument('--multi_lr', type=bool, default=True,
+    parser.add_argument('--multi_lr', type=str2bool, default=True,
                         help='multi_lr')  # set different learning rates for different modules
+    
     parser.add_argument('--frozen', type=bool,
                         default=False, help='frozen')
     parser.add_argument('--use_pretrained_weights', type=bool,
@@ -55,6 +63,7 @@ def main():
                         help='foundation_dir')
 
     params = parser.parse_args()
+    print('multi-lr is {}'.format(params.multi_lr))
     print(params)
 
     setup_seed(params.seed)
