@@ -16,7 +16,7 @@ class Model(nn.Module):
         if param.use_pretrained_weights:
             map_location = torch.device(f'cuda:{param.cuda}')
             self.backbone.load_state_dict(torch.load(param.foundation_dir, map_location=map_location))
-        self.backbone.proj_out = nn.Identity()
+        self.backbone.proj_out = nn.Sequential()
         if param.classifier == 'avgpooling_patch_reps':
             self.classifier = nn.Sequential(
                 Rearrange('b c s d -> b d c s'),
@@ -42,10 +42,10 @@ class Model(nn.Module):
                 Rearrange('b c s d -> b (c s d)'),
                 nn.Linear(64*3*200, 3*200),
                 nn.ELU(),
-                nn.Dropout(param.dropout),
+                # nn.Dropout(param.dropout),
                 nn.Linear(3*200, 200),
                 nn.ELU(),
-                nn.Dropout(param.dropout),
+                # nn.Dropout(param.dropout),
                 nn.Linear(200, param.num_of_classes),
             )
 
