@@ -14,6 +14,7 @@ python CBraMod/finetune_main.py \
     \
     --batch_size 64 \
     --lr 5e-4 \
+    --multi_lr 0 \
     --weight_decay 5e-2 \
     --dropout 0.1 \
     \
