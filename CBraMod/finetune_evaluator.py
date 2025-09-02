@@ -11,7 +11,7 @@ class Evaluator:
         self.data_loader = data_loader
 
     def get_metrics_for_multiclass(self, model):
-        # model.eval()
+        model.eval()
 
         truths = []
         preds = []
