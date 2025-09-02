@@ -6,12 +6,17 @@ import lmdb
 import pickle
 import numpy as np
 import pandas as pd
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--original_dir', type=str)
+parser.add_argument('--processed_dir', type=str)
+args = parser.parse_args()
 
 
-train_dir = '/data/datasets/BigDownstream/Imagined speech/mat/Training set'
-val_dir = '/data/datasets/BigDownstream/Imagined speech/mat/Validation set'
-test_dir = '/data/datasets/BigDownstream/Imagined speech/mat/Test set'
-
+train_dir = args.original_dir + 'Training set'
+val_dir = args.original_dir + 'Validation set'
+test_dir = args.original_dir + 'Test set'
 
 
 files_dict = {
@@ -28,7 +33,7 @@ dataset = {
     'test': list(),
 }
 
-db = lmdb.open('/data/datasets/BigDownstream/Imagined speech/processed', map_size=3000000000)
+db = lmdb.open(args.processed_dir + 'processed', map_size=3000000000)
 
 for file in files_dict['train']:
     data = scipy.io.loadmat(os.path.join(train_dir, file))
@@ -71,7 +76,7 @@ for file in files_dict['val']:
         dataset['val'].append(sample_key)
 
 
-df = pd.read_excel("/data/datasets/BigDownstream/Imagined speech/mat/Track3_Answer Sheet_Test.xlsx")
+df = pd.read_excel(args.original_dir + "Track3_Answer Sheet_Test.xlsx")
 df_=df.head(53)
 all_labels=df_.values
 print(all_labels.shape)
