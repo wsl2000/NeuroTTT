@@ -5,6 +5,7 @@ from timeit import default_timer as timer
 import numpy as np
 import torch
 from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
+import torch.nn.functional as F
 from tqdm import tqdm
 
 from finetune_evaluator import Evaluator
@@ -81,9 +82,33 @@ class Trainer(object):
                 y = y.cuda()
                 pred = self.model(x)
                 if self.params.downstream_dataset == 'ISRUC':
-                    loss = self.criterion(pred.transpose(1, 2), y)
+                    loss_class = self.criterion(pred.transpose(1, 2), y)
                 else:
-                    loss = self.criterion(pred, y)
+                    loss_class = self.criterion(pred, y)
+                # 如果模型包含Band自监督头，则计算Band预测损失
+                if self.params.pretext == 'band':
+                    # 将输入展开为 (batch, channels, total_time)
+                    b, ch, seg, pts = x.shape  # seg=3, pts=200, ch=64
+                    x_flat = x.view(b, ch, seg*pts)  # (b, 64, 600)
+                    # 为每个样本生成带通滤波并计算Band损失
+                    filtered_x = torch.zeros_like(x_flat)
+                    band_labels = []
+                    sfreq_tensor = torch.tensor([200], device=x.device)  # 采样率（200Hz）
+                    for i in range(b):
+                        # 对每个样本随机去除一个频带
+                        fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
+                        filtered_x[i] = fx_i
+                        band_labels.append(band_idx)
+                    band_labels = torch.tensor(band_labels, device=x.device).long()
+                    # 经backbone提取特征后计算Band任务预测
+                    feats = self.model.backbone(filtered_x.view(b, ch, seg, pts))
+                    band_feats = feats.mean(dim=1)               # 在通道维度上平均 (b, 3, 200)
+                    band_feats_flat = band_feats.view(b, -1)     # (b, 600)
+                    band_logits = self.model.band.classifier(band_feats_flat)  # (b, 7) 7个频带类别
+                    loss_band = F.cross_entropy(band_logits, band_labels)
+                    loss = loss_class + 0.5 * loss_band  # 总损失 = 主任务
+                else:
+                    loss = loss_class
 
                 loss.backward()
                 losses.append(loss.data.cpu().numpy())

@@ -51,7 +51,7 @@ def main():
 
     parser.add_argument('--num_workers', type=int, default=16, help='num_workers')
     parser.add_argument('--label_smoothing', type=float, default=0.1, help='label_smoothing')
-    parser.add_argument('--multi_lr', type=str2bool, default=True,
+    parser.add_argument('--multi_lr', type=str2bool, default=False,
                         help='multi_lr')  # set different learning rates for different modules
     
     parser.add_argument('--frozen', type=bool,
@@ -61,9 +61,14 @@ def main():
     parser.add_argument('--foundation_dir', type=str,
                         default='pretrained_weights/pretrained_weights.pth',
                         help='foundation_dir')
+    parser.add_argument('--pretext', type=str, default='none', help='[none, band, amp, phase, all]')
+    parser.add_argument('--pretext_weight_band', type=float, default=0.5)
+    parser.add_argument('--pretext_weight_amp', type=float, default=0.5)
+    parser.add_argument('--pretext_weight_phase', type=float, default=0.5)
 
     params = parser.parse_args()
     print('multi-lr is {}'.format(params.multi_lr))
+    params.multi_lr = False
     print(params)
 
     setup_seed(params.seed)

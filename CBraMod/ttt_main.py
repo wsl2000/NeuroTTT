@@ -74,11 +74,12 @@ if __name__ == "__main__":
         # 保存模型初始权重，以便本次样本TTT后恢复
         original_state = copy.deepcopy(model.state_dict())
 
-        # Test-Time Training 自监督更新一步
+        # 单步更新
+
         # 冻结主任务分类头，仅更新骨干网络和Band预测头
         for param in model.classifier.parameters():
             param.requires_grad = False
-        # （可选）也可冻结 band_head.classifier 或不冻结，根据需求。这里允许更新 band_head。
+        # 允许更新 band_head。
         model.train()  # 启用训练模式以确保梯度计算（不改变BN, GN统计，因为GN无状态）
         # 准备优化器
         adapt_lr = args.ttt_lr if args.ttt_lr is not None else args.lr if hasattr(args, 'lr') else 1e-4
@@ -102,6 +103,7 @@ if __name__ == "__main__":
         optimizer.step()
 
         # 多步更新
+        
         # steps = max(int(args.ttt_steps), 0)
         # for _ in range(steps):
         #     optimizer.zero_grad()
