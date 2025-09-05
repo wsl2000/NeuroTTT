@@ -62,9 +62,9 @@ def main():
                         default='pretrained_weights/pretrained_weights.pth',
                         help='foundation_dir')
     parser.add_argument('--pretext', type=str, default='none', help='[none, band, amp, phase, all]')
-    parser.add_argument('--pretext_weight_band', type=float, default=0.5)
-    parser.add_argument('--pretext_weight_amp', type=float, default=0.5)
-    parser.add_argument('--pretext_weight_phase', type=float, default=0.5)
+    parser.add_argument('--pretext_weight_band', type=float, default=0.3)
+    parser.add_argument('--pretext_weight_amp', type=float, default=0.6)
+    parser.add_argument('--pretext_weight_phase', type=float, default=0.6)
 
     params = parser.parse_args()
     print('multi-lr is {}'.format(params.multi_lr))

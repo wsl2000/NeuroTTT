@@ -72,6 +72,7 @@ class Trainer(object):
         kappa_best = 0
         acc_best = 0
         cm_best = None
+        alt_flag = False  # 用于在'all'模式下交替主任务和自监督任务更新
         for epoch in range(self.params.epochs):
             self.model.train()
             start_time = timer()
@@ -85,9 +86,9 @@ class Trainer(object):
                     loss_class = self.criterion(pred.transpose(1, 2), y)
                 else:
                     loss_class = self.criterion(pred, y)
-                # 如果模型包含Band自监督头，则计算Band预测损失
+                # Band
                 if self.params.pretext == 'band':
-                    # 将输入展开为 (batch, channels, total_time)
+                    # (batch, channels, total_time)
                     b, ch, seg, pts = x.shape  # seg=3, pts=200, ch=64
                     x_flat = x.view(b, ch, seg*pts)  # (b, 64, 600)
                     # 为每个样本生成带通滤波并计算Band损失
@@ -95,7 +96,7 @@ class Trainer(object):
                     band_labels = []
                     sfreq_tensor = torch.tensor([200], device=x.device)  # 采样率（200Hz）
                     for i in range(b):
-                        # 对每个样本随机去除一个频带
+                        # 随机去除一个频带
                         fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
                         filtered_x[i] = fx_i
                         band_labels.append(band_idx)
@@ -106,8 +107,100 @@ class Trainer(object):
                     band_feats_flat = band_feats.view(b, -1)     # (b, 600)
                     band_logits = self.model.band.classifier(band_feats_flat)  # (b, 7) 7个频带类别
                     loss_band = F.cross_entropy(band_logits, band_labels)
-                    loss = loss_class + 0.5 * loss_band  # 总损失 = 主任务
+                    loss = loss_class + self.params.pretext_weight_band * loss_band
+                elif self.params.pretext == 'amp':
+                    # 将输入展开为 (batch, channels, total_time)
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    # 为每个样本应用随机幅度缩放并计算 Amp 任务损失
+                    scaled_x = torch.zeros_like(x_flat)
+                    amp_labels = []
+                    for i in range(b):
+                        x_scaled_i, scale_label = self.model.amp.scale_amp(x_flat[i].unsqueeze(0))
+                        scaled_x[i] = x_scaled_i
+                        amp_labels.append(scale_label)
+                    amp_labels = torch.tensor(amp_labels, device=x.device).long()
+                    feats = self.model.backbone(scaled_x.view(b, ch, seg, pts))
+                    amp_feats = feats.mean(dim=1)
+                    amp_feats_flat = amp_feats.view(b, -1)
+                    amp_logits = self.model.amp.classifier(amp_feats_flat)  # (b, 16)
+                    loss_amp = F.cross_entropy(amp_logits, amp_labels)
+                    loss = loss_class + self.params.pretext_weight_amp * loss_amp
+                elif self.params.pretext == 'phase':
+                    # 将输入展开为 (batch, channels, total_time)
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    # 为每个样本应用随机相位偏移并计算 Phase 任务损失
+                    shifted_x = torch.zeros_like(x_flat)
+                    phase_labels = []
+                    for i in range(b):
+                        x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
+                        shifted_x[i] = x_shifted_i
+                        phase_labels.append(phase_label)
+                    phase_labels = torch.tensor(phase_labels, device=x.device).long()
+                    feats = self.model.backbone(shifted_x.view(b, ch, seg, pts))
+                    phase_feats = feats.mean(dim=1)
+                    phase_feats_flat = phase_feats.view(b, -1)
+                    phase_logits = self.model.phase.classifier(phase_feats_flat)  # (b, 8)
+                    loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                    loss = loss_class + self.params.pretext_weight_phase * loss_phase
+                elif self.params.pretext == 'all':
+                    if alt_flag:
+                        # 自监督任务步：同时计算 Band、Amp、Phase 三个任务的损失
+                        b, ch, seg, pts = x.shape
+                        x_flat = x.view(b, ch, seg * pts)
+                        # Band 任务
+                        filtered_x = torch.zeros_like(x_flat)
+                        band_labels = []
+                        sfreq_tensor = torch.tensor([200], device=x.device)
+                        for i in range(b):
+                            fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
+                            filtered_x[i] = fx_i
+                            band_labels.append(band_idx)
+                        band_labels = torch.tensor(band_labels, device=x.device).long()
+                        feats_band = self.model.backbone(filtered_x.view(b, ch, seg, pts))
+                        band_feats = feats_band.mean(dim=1)
+                        band_feats_flat = band_feats.view(b, -1)
+                        band_logits = self.model.band.classifier(band_feats_flat)
+                        loss_band = F.cross_entropy(band_logits, band_labels)
+                        # Amp 任务
+                        scaled_x = torch.zeros_like(x_flat)
+                        amp_labels = []
+                        for i in range(b):
+                            x_scaled_i, scale_label = self.model.amp.scale_amp(x_flat[i].unsqueeze(0))
+                            scaled_x[i] = x_scaled_i
+                            amp_labels.append(scale_label)
+                        amp_labels = torch.tensor(amp_labels, device=x.device).long()
+                        feats_amp = self.model.backbone(scaled_x.view(b, ch, seg, pts))
+                        amp_feats = feats_amp.mean(dim=1)
+                        amp_feats_flat = amp_feats.view(b, -1)
+                        amp_logits = self.model.amp.classifier(amp_feats_flat)
+                        loss_amp = F.cross_entropy(amp_logits, amp_labels)
+                        # Phase 任务
+                        shifted_x = torch.zeros_like(x_flat)
+                        phase_labels = []
+                        for i in range(b):
+                            x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
+                            shifted_x[i] = x_shifted_i
+                            phase_labels.append(phase_label)
+                        phase_labels = torch.tensor(phase_labels, device=x.device).long()
+                        feats_phase = self.model.backbone(shifted_x.view(b, ch, seg, pts))
+                        phase_feats = feats_phase.mean(dim=1)
+                        phase_feats_flat = phase_feats.view(b, -1)
+                        phase_logits = self.model.phase.classifier(phase_feats_flat)
+                        loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                        # 总自监督损失加权求和
+                        total_pretext_loss = (self.params.pretext_weight_band * loss_band +
+                                              self.params.pretext_weight_amp * loss_amp +
+                                              self.params.pretext_weight_phase * loss_phase)
+                        loss = total_pretext_loss  # 本步不包含主任务损失
+                        alt_flag = False
+                    else:
+                        # 主任务步：仅计算监督分类损失
+                        loss = loss_class
+                        alt_flag = True
                 else:
+                    # 未使用任何自监督任务
                     loss = loss_class
 
                 loss.backward()
@@ -171,6 +264,7 @@ class Trainer(object):
         roc_auc_best = 0
         pr_auc_best = 0
         cm_best = None
+        alt_flag = False  # 用于'all'模式下交替更新
         for epoch in range(self.params.epochs):
             self.model.train()
             start_time = timer()
@@ -182,7 +276,108 @@ class Trainer(object):
                 pred = self.model(x)
 
                 loss = self.criterion(pred, y)
-
+                # 根据预训练任务配置，计算自监督任务损失
+                if self.params.pretext == 'band':
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    filtered_x = torch.zeros_like(x_flat)
+                    band_labels = []
+                    sfreq_tensor = torch.tensor([200], device=x.device)
+                    for i in range(b):
+                        fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
+                        filtered_x[i] = fx_i
+                        band_labels.append(band_idx)
+                    band_labels = torch.tensor(band_labels, device=x.device).long()
+                    feats = self.model.backbone(filtered_x.view(b, ch, seg, pts))
+                    band_feats = feats.mean(dim=1)
+                    band_feats_flat = band_feats.view(b, -1)
+                    band_logits = self.model.band.classifier(band_feats_flat)
+                    loss_band = F.cross_entropy(band_logits, band_labels)
+                    loss = loss_class + self.params.pretext_weight_band * loss_band
+                elif self.params.pretext == 'amp':
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    scaled_x = torch.zeros_like(x_flat)
+                    amp_labels = []
+                    for i in range(b):
+                        x_scaled_i, scale_label = self.model.amp.scale_amp(x_flat[i].unsqueeze(0))
+                        scaled_x[i] = x_scaled_i
+                        amp_labels.append(scale_label)
+                    amp_labels = torch.tensor(amp_labels, device=x.device).long()
+                    feats = self.model.backbone(scaled_x.view(b, ch, seg, pts))
+                    amp_feats = feats.mean(dim=1)
+                    amp_feats_flat = amp_feats.view(b, -1)
+                    amp_logits = self.model.amp.classifier(amp_feats_flat)
+                    loss_amp = F.cross_entropy(amp_logits, amp_labels)
+                    loss = loss_class + self.params.pretext_weight_amp * loss_amp
+                elif self.params.pretext == 'phase':
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    shifted_x = torch.zeros_like(x_flat)
+                    phase_labels = []
+                    for i in range(b):
+                        x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
+                        shifted_x[i] = x_shifted_i
+                        phase_labels.append(phase_label)
+                    phase_labels = torch.tensor(phase_labels, device=x.device).long()
+                    feats = self.model.backbone(shifted_x.view(b, ch, seg, pts))
+                    phase_feats = feats.mean(dim=1)
+                    phase_feats_flat = phase_feats.view(b, -1)
+                    phase_logits = self.model.phase.classifier(phase_feats_flat)
+                    loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                    loss = loss_class + self.params.pretext_weight_phase * loss_phase
+                elif self.params.pretext == 'all':
+                    if alt_flag:
+                        b, ch, seg, pts = x.shape
+                        x_flat = x.view(b, ch, seg * pts)
+                        filtered_x = torch.zeros_like(x_flat)
+                        band_labels = []
+                        sfreq_tensor = torch.tensor([200], device=x.device)
+                        for i in range(b):
+                            fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
+                            filtered_x[i] = fx_i
+                            band_labels.append(band_idx)
+                        band_labels = torch.tensor(band_labels, device=x.device).long()
+                        feats_band = self.model.backbone(filtered_x.view(b, ch, seg, pts))
+                        band_feats = feats_band.mean(dim=1)
+                        band_feats_flat = band_feats.view(b, -1)
+                        band_logits = self.model.band.classifier(band_feats_flat)
+                        loss_band = F.cross_entropy(band_logits, band_labels)
+                        scaled_x = torch.zeros_like(x_flat)
+                        amp_labels = []
+                        for i in range(b):
+                            x_scaled_i, scale_label = self.model.amp.scale_amp(x_flat[i].unsqueeze(0))
+                            scaled_x[i] = x_scaled_i
+                            amp_labels.append(scale_label)
+                        amp_labels = torch.tensor(amp_labels, device=x.device).long()
+                        feats_amp = self.model.backbone(scaled_x.view(b, ch, seg, pts))
+                        amp_feats = feats_amp.mean(dim=1)
+                        amp_feats_flat = amp_feats.view(b, -1)
+                        amp_logits = self.model.amp.classifier(amp_feats_flat)
+                        loss_amp = F.cross_entropy(amp_logits, amp_labels)
+                        shifted_x = torch.zeros_like(x_flat)
+                        phase_labels = []
+                        for i in range(b):
+                            x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
+                            shifted_x[i] = x_shifted_i
+                            phase_labels.append(phase_label)
+                        phase_labels = torch.tensor(phase_labels, device=x.device).long()
+                        feats_phase = self.model.backbone(shifted_x.view(b, ch, seg, pts))
+                        phase_feats = feats_phase.mean(dim=1)
+                        phase_feats_flat = phase_feats.view(b, -1)
+                        phase_logits = self.model.phase.classifier(phase_feats_flat)
+                        loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                        total_pretext_loss = (self.params.pretext_weight_band * loss_band +
+                                              self.params.pretext_weight_amp * loss_amp +
+                                              self.params.pretext_weight_phase * loss_phase)
+                        loss = total_pretext_loss
+                        alt_flag = False
+                    else:
+                        loss = loss_class
+                        alt_flag = True
+                else:
+                    loss = loss_class
+                    
                 loss.backward()
                 losses.append(loss.data.cpu().numpy())
                 if self.params.clip_value > 0:

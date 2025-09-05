@@ -52,8 +52,8 @@ class Model(nn.Module):
             )
 
         self.band = BandPretext(input_dim=3*200)
-        # self.amp = AmpPretext(input_dim=3*200)
-        # self.phase = PhasePretext(input_dim=3*200)
+        self.amp = AmpPretext(input_dim=3*200)
+        self.phase = PhasePretext(input_dim=3*200)
 
     def forward(self, x):
         bz, ch_num, seq_len, patch_size = x.shape
