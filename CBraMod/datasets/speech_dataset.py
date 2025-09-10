@@ -1,9 +1,7 @@
-import torch
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
 from utils.util import to_tensor
-import os
-import random
+
 import lmdb
 import pickle
 
@@ -37,6 +35,21 @@ class CustomDataset(Dataset):
         y_label = np.array([x[1] for x in batch])
         return to_tensor(x_data), to_tensor(y_label).long()
 
+# 把有标签数据集包装成“无标签视图”
+class UnlabeledWrapper(Dataset):
+    def __init__(self, base_ds):
+        self.base = base_ds
+    def __len__(self):
+        return len(self.base)
+    def __getitem__(self, idx):
+        x, _ = self.base[idx]   # 丢弃 label
+        return x
+
+    # 只拼接 x 的 collate（用于无标签训练）
+    def collate_unlabeled(self, batch):
+        # batch: List[x]，其中 x 是 numpy 数组或张量
+        x_data = np.array(batch)
+        return to_tensor(x_data)    # 返回仅包含 x 的张量
 
 class LoadDataset(object):
     def __init__(self, params):
@@ -69,3 +82,25 @@ class LoadDataset(object):
             ),
         }
         return data_loader
+
+
+    def get_target_loaders(self):
+        # 目标域无标签训练：基于 train split，但抹掉标签
+        target_train_set = UnlabeledWrapper(CustomDataset(self.datasets_dir, mode='train'))
+        self.target_train_loader = DataLoader(
+            target_train_set,
+            batch_size=self.params.batch_size,
+            collate_fn=target_train_set.collate_unlabeled,  # 只拼 x
+            shuffle=True,
+        )
+
+        # 目标域有标签测试：直接用 test split，保持原 collate（含 x 和 y）
+        target_test_set = CustomDataset(self.datasets_dir, mode='test')
+        self.target_test_loader = DataLoader(
+            target_test_set,
+            batch_size=self.params.batch_size,
+            collate_fn=target_test_set.collate,
+            shuffle=False,
+        )
+
+        return self.target_train_loader, self.target_test_loader
