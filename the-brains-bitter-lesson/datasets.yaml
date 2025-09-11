@@ -68,7 +68,7 @@ armeni2022:
         task: compr
 gwilliams2022:
   bids_root: "/home/ydeng/datasets/dataset_dir_original/Gwilliams"
-  preproc_root: "/home/ydeng/datasets/processed/gwilliams-ys"
+  preproc_root: "/home/ydeng/datasets/processed/Gwilliams"
   resample_freq: 250
   l_freq: 0.1
   h_freq: 125

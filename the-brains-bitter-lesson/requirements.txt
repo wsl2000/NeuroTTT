@@ -10,3 +10,4 @@ torch
 torchaudio
 torchmetrics
 wandb
+constants
