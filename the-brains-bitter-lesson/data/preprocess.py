@@ -5,7 +5,8 @@ import mne_bids
 import numpy as np
 import os
 import h5py
-
+import yaml
+import argparse
 import constants
 
 from sklearn import preprocessing
@@ -481,3 +482,21 @@ def preprocess_mous(config):
                             ds.attrs[key] = value
                     
                     print("Finished preprocessing.")
+
+if __name__ == "__main__":
+    argparser = argparse.ArgumentParser()
+    argparser.add_argument("--dataset", type=str, required=True)
+    argparser.add_argument("--config", type=str, required=True)
+    argparser.add_argument("--original_root", type=str, required=False)
+    argparser.add_argument("--processed_root", type=str, required=False)
+    args = argparser.parse_args()
+    config = yaml.safe_load(open(args.config, "r"))
+    config = config[args.dataset]
+
+    # Overwrite the bids_root and preproc_root if provided
+    if args.original_root:
+        config["bids_root"] = args.original_root
+    if args.processed_root:
+        config["preproc_root"] = args.processed_root
+    print(config)
+    preprocess_data(args.dataset, config)
