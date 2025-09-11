@@ -1,0 +1,100 @@
+armeni2022:
+  bids_root: "/data/engs-pnpl/datasets/armeni2022"
+  preproc_root: "/data/engs-pnpl/datasets/armeni2022/derivatives/bbl_preproc"
+  resample_freq: 250
+  l_freq: 0.1
+  h_freq: 125
+  notch_freq: 50
+  recordings:
+    train:
+      - subject: "001"
+        sessions: 
+          - "001"
+          - "002"
+          - "003"
+          - "004"
+          - "005"
+          - "006"
+          - "007"
+          - "008"
+        task: compr
+      - subject: "002"
+        sessions: 
+          - "001"
+          - "002"
+          - "003"
+          - "004"
+          - "005"
+          - "006"
+          - "007"
+          - "008"
+        task: compr
+      - subject: "003"
+        sessions: 
+          - "001"
+          - "002"
+          - "003"
+          - "004"
+          - "005"
+          - "006"
+          - "007"
+          - "008"
+        task: compr
+    val:
+      - subject: "001"
+        sessions: 
+          - "009"
+        task: compr
+      - subject: "002"
+        sessions: 
+          - "009"
+        task: compr
+      - subject: "003"
+        sessions: 
+          - "009"
+        task: compr
+    test:
+      - subject: "001"
+        sessions: 
+          - "010"
+        task: compr
+      - subject: "002"
+        sessions: 
+          - "010"
+        task: compr
+      - subject: "003"
+        sessions: 
+          - "010"
+        task: compr
+gwilliams2022:
+  bids_root: "/home/ydeng/datasets/dataset_dir_original/Gwilliams"
+  preproc_root: "/home/ydeng/datasets/processed/gwilliams-ys"
+  resample_freq: 250
+  l_freq: 0.1
+  h_freq: 125
+  notch_freq: 50
+  recordings:
+    train:
+      tasks:
+        - "2"
+        - "3"
+    val:
+      tasks:
+        - "0"
+    test:
+      tasks:
+        - "1"
+camcan:
+  bids_root: "/data/engs-pnpl/datasets/shafto2014/cc700/meg/pipeline/release005/BIDSsep"
+  preproc_root: "/data/engs-pnpl/datasets/shafto2014/derivatives/bbl_preproc"
+  resample_freq: 250
+  l_freq: 0.1
+  h_freq: 125
+  notch_freq: 50
+mous:
+  bids_root: "/data/engs-pnpl/datasets/schoffelen2019"
+  preproc_root: "/data/engs-pnpl/datasets/schoffelen2019/derivatives/bbl_preproc"
+  resample_freq: 250
+  l_freq: 0.1
+  h_freq: 125
+  notch_freq: 50
