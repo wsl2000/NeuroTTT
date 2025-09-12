@@ -1,24 +1,33 @@
 import argparse
 import copy
-import json
-import time
+import os
+from pathlib import Path
 import random
 import numpy as np
-from datetime import datetime
-from pathlib import Path
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
-from torch.optim import SGD
+from torch.optim import AdamW, SGD
 from sklearn.metrics import balanced_accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
+import json
+import time
+from datetime import datetime
 
+# 引入所需的数据集加载模块和模型模块
 from datasets import speech_dataset
 from models import model_for_speech
+from datasets import faced_dataset, seedv_dataset, physio_dataset, shu_dataset, isruc_dataset, chb_dataset, \
+    speech_dataset, mumtaz_dataset, seedvig_dataset, stress_dataset, tuev_dataset, tuab_dataset, bciciv2a_dataset, chisco_dataset
+from finetune_trainer import Trainer
+from models import model_for_faced, model_for_seedv, model_for_physio, model_for_shu, model_for_isruc, model_for_chb, \
+    model_for_speech, model_for_mumtaz, model_for_seedvig, model_for_stress, model_for_tuev, model_for_tuab, \
+    model_for_bciciv2a, model_for_chisco
+
 
 def str2bool(v):
     return v.lower() in ('yes', 'true', 't', 'y', '1')
+
 
 def main():
     parser = argparse.ArgumentParser(description="SHOT target domain adaptation training script")
@@ -152,7 +161,7 @@ def main():
             #'conf_coverages': []
         }
 
-         # 1) 预计算全局质心：一次/每轮
+        # 1) 预计算全局质心：一次/每轮
         feature_extractor.eval()
         classifier.eval()
 
@@ -174,25 +183,45 @@ def main():
 
                 for k in range(args.num_of_classes):
                     w = p[:, k].unsqueeze(1)          # [N,1]
-                    sum_w[k]    += w.sum(0)
+                    sum_w[k] += w.sum(0)
                     sum_feat[k] += (w * feat_vec).sum(0)
 
             centroids = sum_feat / (sum_w + 1e-6)        # Eq.(4)
 
-            # 最近质心 -> 伪标签
-            # （可选：再按伪标签均值更新一次质心 -> Eq.(6)）
-            # all_features = []
-            # all_pseudo = []
-            # for batch in target_train_loader:
-            #     x = batch.to(device)
-            #     f = feature_extractor(x)
-            #     cos = F.normalize(f, dim=1) @ F.normalize(centroids, dim=1).T
-            #     y_hat = cos.argmax(1)
-            #     all_features.append(f)
-            #     all_pseudo.append(y_hat)
+            # 2) 最近质心 -> 伪标签（硬）
+            all_feats  = []
+            all_yhat   = []
+            for batch in target_train_loader:
+                x = batch.to(device)
+                f = feature_extractor(x)
+                feat_vec = f.flatten(1)                        # [N, D]
+
+                # 用余弦相似度做最近质心分配
+                cos = F.normalize(feat_vec, dim=1) @ F.normalize(centroids, dim=1).T  # [N, K]
+                y_hat = cos.argmax(1)                          # [N]
+
+                all_feats.append(feat_vec)
+                all_yhat.append(y_hat)
+
+            feats = torch.cat(all_feats, dim=0)                # [M, D]
+            yhat  = torch.cat(all_yhat, dim=0)                 # [M]
+
+            # 3) 按硬伪标签再均值更新一次质心（Eq.(6)）
+            K = args.num_of_classes
+            new_sum_feat = torch.zeros(K, D, device=device)
+            # 对每一类把对应样本特征相加（index_add_ 向量化）
+            new_sum_feat.index_add_(0, yhat, feats)
+
+            # 统计每类样本数（用于除法）
+            counts = torch.zeros(K, device=device).scatter_add_(0, yhat, torch.ones(yhat.size(0), device=device))
+            counts = counts.clamp_min(1e-6).unsqueeze(1)       # [K,1]
+
+            new_centroids = new_sum_feat / counts              # [K, D]
+
+            # 4) 用新质心覆盖旧质心
+            centroids = new_centroids
             # 可选：用 y_hat 再均值更新一次 centroids，然后再跑一次最近质心分配
 
-        # 2) 训练：用固定质心生成伪标签，计算损失
         feature_extractor.train()
             
         for batch_idx, batch in enumerate(target_train_loader):
@@ -232,7 +261,7 @@ def main():
             #     pl_loss = torch.tensor(0.0, device=device)
             
    
-            # 用“固定”centroids 生成当批伪标签
+            # 用固定centroids 生成当批伪标签
             with torch.no_grad():
                 feat_vec = features.flatten(1)
                 cos = F.normalize(feat_vec, dim=1) @ F.normalize(centroids, dim=1).T
@@ -288,6 +317,7 @@ def main():
 
             # 恢复训练模式
             feature_extractor.train()
+            # classifier 若冻结且含 BN/Dropout，建议继续保持 eval()；否则这里自行决定
 
             # 保存最佳模型
             if accuracy > best_acc:
@@ -355,6 +385,7 @@ def main():
     print("🎉 SHOT target domain adaptation training completed!")
     print("=" * 70)
     print(f"Experiment Name: SHOT-Experiment")
+    # print(f"Source Domain -> Target Domain: {args.source_domain} -> {args.target_domain}")
     print(f"Best Epoch: {best_model_state['epoch'] if best_model_state else 'N/A'}")
     print(f"Best Accuracy: {best_acc:.4f}")
     print(f"Final Accuracy: {final_accuracy:.4f}")
@@ -419,8 +450,8 @@ def evaluate_model(feature_extractor, classifier, data_loader, device):
             inputs, labels = batch[0].to(device), batch[1].to(device)
 
             features = feature_extractor(inputs)
-            logits = classifier(features)
-            probs = F.softmax(logits, dim=1)
+            logits   = classifier(features)
+            probs    = F.softmax(logits, dim=1)
 
             conf, preds = probs.max(dim=1)
 
@@ -448,6 +479,7 @@ def evaluate_model(feature_extractor, classifier, data_loader, device):
         'confusion_matrix': cm,
     }
     return metrics
+
 
 
 if __name__ == "__main__":

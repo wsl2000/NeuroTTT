@@ -11,9 +11,9 @@ MODEL_WEIGHTS="/work/projects/project02629/codes/B2T-TTT/model_weights/BCIC2020-
 
 python CBraMod/shot_main.py \
     --cuda 0 \
-    --epochs 10\
+    --epochs 50\
     --batch_size 64 \
-    --lr 5e-4 \
+    --lr 5e-5 \
     \
     --downstream_dataset BCIC2020-3 \
     --datasets_dir ${DATASET_PROCESSED_SPEECH} \
