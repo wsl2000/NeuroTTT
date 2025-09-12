@@ -13,6 +13,7 @@ from pytorch_lightning.strategies import DDPStrategy
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pyhealth.metrics import binary_metrics_fn
+import yaml
 
 from model import (
     SPaRCNet,
@@ -22,8 +23,14 @@ from model import (
     STTransformer,
     BIOTClassifier,
 )
-from utils import TUABLoader, CHBMITLoader, PTBLoader, focal_loss, BCE
+from utils import TUABLoader, CHBMITLoader, PTBLoader, BitterLessonProbingDatasetAdapter, focal_loss, BCE
 
+# from the-brains-bitter-lesson
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), '../the-brains-bitter-lesson'))
+import constants
+from data.dataset import PaddingCollator
 
 class LitModel_finetune(pl.LightningModule):
     def __init__(self, args, model):
@@ -258,11 +265,60 @@ def prepare_PTB_dataloader(args):
     print(len(train_loader), len(val_loader), len(test_loader))
     return train_loader, test_loader, val_loader
 
+def prepare_Gwilliams_dataloader(args):
+    seed = 12345
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+    
+    dataset_name = "gwilliams2022"
+    datasets_config = yaml.safe_load(open(args.dataset_config, "r"))
+    print(datasets_config[dataset_name])
+    datasets_config[dataset_name]["preproc_root"] = args.datasets_dir
+    
+    train_set = BitterLessonProbingDatasetAdapter(dataset_name, datasets_config, "train", args.task, args.sample_duration)
+    val_set = BitterLessonProbingDatasetAdapter(dataset_name, datasets_config, "val", args.task, args.sample_duration)
+    test_set = BitterLessonProbingDatasetAdapter(dataset_name, datasets_config, "test", args.task, args.sample_duration)
+    
+    collator = PaddingCollator(
+        max_pad=constants.MAX_PAD,
+    )
+
+    train_loader = torch.utils.data.DataLoader(
+        train_set,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=args.num_workers,
+        persistent_workers=True,
+    )
+
+    val_loader = torch.utils.data.DataLoader(
+        val_set,
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=args.num_workers,
+        persistent_workers=True,
+    )
+
+    test_loader = torch.utils.data.DataLoader(
+        test_set,
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=args.num_workers,
+        persistent_workers=True,
+    )
+
+    print(len(train_loader), len(val_loader), len(test_loader))
+    return train_loader, test_loader, val_loader
 
 def supervised(args):
     # get data loaders
     if args.dataset == "TUAB":
         train_loader, test_loader, val_loader = prepare_TUAB_dataloader(args)
+
+    elif args.dataset == "Gwilliams":
+        train_loader, test_loader, val_loader = prepare_Gwilliams_dataloader(args)
 
     else:
         raise NotImplementedError
@@ -383,7 +439,7 @@ if __name__ == "__main__":
                         default=512, help="batch size")
     parser.add_argument("--num_workers", type=int,
                         default=32, help="number of workers")
-    parser.add_argument("--dataset", type=str, default="TUAB", help="dataset")
+    parser.add_argument("--dataset", type=str, default="Gwilliams", help="dataset")
     parser.add_argument(
         "--model", type=str, default="SPaRCNet", help="which supervised model to use"
     )
@@ -407,6 +463,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--pretrain_model_path", type=str, default="", help="pretrained model path"
     )
+
+    # for the-brains-bitter-lesson
+    parser.add_argument("--datasets_dir", type=str, required=True, help="datasets_dir")
+    parser.add_argument("--dataset_config", type=str, required=True, help="dataset_config")
+    parser.add_argument("--task", type=str, required=True, help="task", choices=["speech", "voicing"])
+    parser.add_argument("--sample_duration", type=float, help="sample duration")
     args = parser.parse_args()
     print(args)
 
