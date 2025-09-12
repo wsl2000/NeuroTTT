@@ -8,6 +8,11 @@ from scipy.signal import butter, iirnotch, filtfilt
 from scipy.interpolate import interp1d
 from scipy.signal import butter, lfilter
 
+import sys
+sys.path.append(os.path.join(os.path.dirname(__file__), '../the-brains-bitter-lesson'))
+from data.dataset import ProbingDataset, PaddingCollator
+
+
 
 class TUABLoader(torch.utils.data.Dataset):
     def __init__(self, root, files, sampling_rate=200):
@@ -133,6 +138,38 @@ class HARLoader(torch.utils.data.Dataset):
         )
         return torch.FloatTensor(X), y
 
+class BitterLessonProbingDatasetAdapter(ProbingDataset):
+    # adopted from the-brains-bitter-lesson, ProbingDataset
+    def __init__(self, dataset_name, datasets_config, split, task, sample_duration):
+        super().__init__(dataset_name, datasets_config, split, task, sample_duration=sample_duration)
+    
+        
+    def __len__(self):
+        return len(self.samples)
+    
+    def __getitem__(self, index):
+        item = super().__getitem__(index)
+        X,Y = item["meg"], item["label"]
+        return X, Y
+
+
+    """
+        train_set = ProbingDataset(args.dataset_name, datasets_config, "train", args.task)
+        val_set = ProbingDataset(args.dataset_name, datasets_config, "val", args.task)
+        test_set = ProbingDataset(args.dataset_name, datasets_config, "test", args.task)
+        
+        collator = PaddingCollator(
+            max_pad=constants.MAX_PAD,
+        )
+
+        train_loader = torch.utils.data.DataLoader(
+            train_set,
+            batch_size=args.batch_size,
+            shuffle=True,
+            num_workers=args.num_workers,
+            persistent_workers=True,
+        )
+    """
 
 class UnsupervisedPretrainLoader(torch.utils.data.Dataset):
     def __init__(self, root_prest, root_shhs):
