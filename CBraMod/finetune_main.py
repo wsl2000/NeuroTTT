@@ -42,6 +42,7 @@ def main():
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='[FACED, SEED-V, PhysioNet-MI, SHU-MI, ISRUC, CHB-MIT, BCIC2020-3, Mumtaz2016, '
                              'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco]')
+    parser.add_argument('--split_by', type=str, default='default', help='[default, subject]')
     parser.add_argument('--datasets_dir', type=str,
                         default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
                         help='datasets_dir')
@@ -112,7 +113,7 @@ def main():
         t.train_for_binaryclass()
     elif params.downstream_dataset == 'BCIC2020-3':
         load_dataset = speech_dataset.LoadDataset(params)
-        data_loader = load_dataset.get_data_loader()
+        data_loader = load_dataset.get_data_loader(params.split_by) # TODO, input config, now default
         model = model_for_speech.Model(params)
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()

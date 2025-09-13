@@ -53,7 +53,15 @@ class CustomDatasetBySubj(Dataset):
     def __len__(self):
         return len(self.keys)
     
-    def __getitem__(self, batch):
+    def __getitem__(self, idx):
+        key = self.keys[idx]
+        with self.db.begin(write=False) as txn:
+            pair = pickle.loads(txn.get(key.encode()))
+        data = pair['sample']
+        label = pair['label']
+        return data/100, label
+    
+    def collate(self, batch):
         x_data = np.array([x[0] for x in batch])
         y_label = np.array([x[1] for x in batch])
         return to_tensor(x_data), to_tensor(y_label).long()
@@ -79,7 +87,7 @@ class LoadDataset(object):
         self.params = params
         self.datasets_dir = params.datasets_dir
 
-    def get_data_loaders_by_subj(self, config : None):
+    def get_data_loaders_by_subj(self, config = None):
         if config is None:
             print("Using default config for subject split")
             config = {
@@ -89,7 +97,8 @@ class LoadDataset(object):
             }
 
         db = lmdb.open(self.datasets_dir, readonly=True, lock=False, readahead=True, meminit=False)
-        all_keys = pickle.loads(db.get('__keys__'.encode()))
+        with db.begin(write=False) as txn:
+            all_keys = pickle.loads(txn.get('__keys__'.encode()))
         all_keys = all_keys['train'] + all_keys['val'] + all_keys['test']
 
         for key in all_keys:
@@ -112,14 +121,36 @@ class LoadDataset(object):
         new_train_set = CustomDatasetBySubj(self.datasets_dir, new_train_keys)
         new_val_set = CustomDatasetBySubj(self.datasets_dir, new_val_keys)
         new_test_set = CustomDatasetBySubj(self.datasets_dir, new_test_keys)
+
         print(len(new_train_set), len(new_val_set), len(new_test_set))
-        print(len(new_train_set) + len(new_val_set) + len(new_test_set))
-        return new_train_set, new_val_set, new_test_set
+
+        data_loader = {
+            'train': DataLoader(
+                new_train_set,
+                batch_size=self.params.batch_size,
+                collate_fn=new_train_set.collate,
+                shuffle=True,
+            ),
+            'val': DataLoader(
+                new_val_set,
+                batch_size=self.params.batch_size,
+                collate_fn=new_val_set.collate,
+                shuffle=False,
+            ),
+            'test': DataLoader(
+                new_test_set,
+                batch_size=self.params.batch_size,
+                collate_fn=new_test_set.collate,
+                shuffle=False,
+            ),
+        }
+        return data_loader
     
     def get_data_loader(self, split_by : str = 'default', config : dict = None):
         """
         """
         if split_by == 'subject':
+            print("Splitting by subject")
             return self.get_data_loaders_by_subj(config)
         
         train_set = CustomDataset(self.datasets_dir, mode='train')
@@ -174,15 +205,17 @@ class LoadDataset(object):
 
         return self.target_train_loader, self.target_test_loader
 
-if __name__ == "__main__":
-    datasets_dir = "/home/ydeng/datasets/processed/BCIC2020-3/"
-    params = {
-        "datasets_dir": datasets_dir,
-        "batch_size": 128,
-    }
-    from types import SimpleNamespace
-    params = SimpleNamespace(**params)
-    load_dataset = LoadDataset(params)
-    train_set, val_set, test_set = load_dataset.get_data_loaders_by_subj()
-    print(len(train_set), len(val_set), len(test_set))
-    print(len(train_set) + len(val_set) + len(test_set))
+# if __name__ == "__main__":
+#     datasets_dir = "/work/projects/project02629/datasets/processed/BCIC2020-3/processed"
+#     params = {
+#         "datasets_dir": datasets_dir,
+#         "batch_size": 128,
+#     }
+#     from types import SimpleNamespace
+#     params = SimpleNamespace(**params)
+#     load_dataset = LoadDataset(params)
+#     data_loader = load_dataset.get_data_loaders_by_subj()
+
+#     print("Training set:")
+#     for data, label in data_loader['train']:
+#         pass

@@ -30,3 +30,15 @@ Use `./r ${YOUR_COMMAND}` to submit your shell scripts. E.g., if you want to run
 ```bash
 ./r bash myscripts.sh arg1 arg2
 ```
+
+
+## Dataset Configuration
+* `get_data_loader()` can accept two optional params (`split_by` and `config`)
+* For `split_by="subject"`, the config contains the ranges of subj ids, e.g.,
+```python
+config = {
+    "train": range(1, 12), 
+    "val": range(12, 14), 
+    "test": range(14, 16)
+}
+```

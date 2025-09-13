@@ -49,7 +49,7 @@ if __name__ == "__main__":
 
     # 准备数据集和模型
     load_dataset = speech_dataset.LoadDataset(args)
-    data_loader = load_dataset.get_data_loader()
+    data_loader = load_dataset.get_data_loader() 
     # DataLoader的batch_size为1，逐样本迭代
     test_loader = DataLoader(
         data_loader['test'].dataset,
