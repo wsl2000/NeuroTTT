@@ -11,6 +11,7 @@ PRETRAINED_MODEL_ROOT="BIOT/pretrained-models/"
 python BIOT/run_binary_supervised.py \
     --dataset Gwilliams \
     --in_channels 18 \
+    --downstream_chs 208 \
     --sampling_rate 200 \
     --token_size 200 \
     --hop_length 200 \
