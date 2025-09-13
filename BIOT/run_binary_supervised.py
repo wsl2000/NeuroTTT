@@ -22,6 +22,8 @@ from model import (
     FFCL,
     STTransformer,
     BIOTClassifier,
+    Conv1dWithConstraint,
+    ChannelLinear,
 )
 from utils import TUABLoader, CHBMITLoader, PTBLoader, BitterLessonProbingDatasetAdapter, focal_loss, BCE
 
@@ -378,15 +380,36 @@ def supervised(args):
         )
 
     elif args.model == "BIOT":
-        model = BIOTClassifier(
+        # model = BIOTClassifier(
+        #     n_classes=args.n_classes,
+        #     # set the n_channels according to the pretrained model if necessary
+        #     n_channels=args.in_channels,
+        #     n_fft=args.token_size,
+        #     hop_length=args.hop_length,
+        # )
+
+        # chan_conv = Conv1dWithConstraint(
+        #     in_channels=args.downstream_chs,
+        #     out_channels=args.in_channels,
+        #     kernel_size=1,
+        #     bias=False,
+        #     max_norm=1.0,
+        # )
+
+        chan_map = ChannelLinear(
+            in_channels=args.downstream_chs,
+            out_channels=args.in_channels,
+            bias=False,
+        )
+        biot = BIOTClassifier(
             n_classes=args.n_classes,
-            # set the n_channels according to the pretrained model if necessary
             n_channels=args.in_channels,
             n_fft=args.token_size,
             hop_length=args.hop_length,
         )
+        model = nn.Sequential(chan_map, biot)
         if args.pretrain_model_path and (args.sampling_rate == 200):
-            model.biot.load_state_dict(torch.load(args.pretrain_model_path))
+            model[1].biot.load_state_dict(torch.load(args.pretrain_model_path))
             print(f"load pretrain model from {args.pretrain_model_path}")
 
     else:
@@ -446,6 +469,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--in_channels", type=int, default=16, help="number of input channels"
     )
+    parser.add_argument("--downstream_chs", type=int,
+                        default=306, help="number of input channels for downstream dataset")
     parser.add_argument(
         "--sample_length", type=float, default=10, help="length (s) of sample"
     )

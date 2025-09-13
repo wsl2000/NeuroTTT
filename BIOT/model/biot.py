@@ -8,6 +8,36 @@ import numpy as np
 from linear_attention_transformer import LinearAttentionTransformer
 
 
+class Conv1dWithConstraint(nn.Conv1d):
+    '''
+    Lawhern V J, Solon A J, Waytowich N R, et al. EEGNet: a compact convolutional neural network for EEG-based brain–computer interfaces[J]. Journal of neural engineering, 2018, 15(5): 056013.
+    '''
+    def __init__(self, *args, doWeightNorm=True, max_norm=1, **kwargs):
+        self.max_norm = max_norm
+        self.doWeightNorm = doWeightNorm
+        super(Conv1dWithConstraint, self).__init__(*args, **kwargs)
+
+    def forward(self, x):
+        if self.doWeightNorm:
+            self.weight.data = torch.renorm(
+                self.weight.data, p=2, dim=0, maxnorm=self.max_norm
+            )
+        return super(Conv1dWithConstraint, self).forward(x)
+
+
+class ChannelLinear(nn.Module):
+    def __init__(self, in_channels, out_channels, bias=False):
+        super().__init__()
+        self.proj = nn.Linear(in_channels, out_channels, bias=bias)
+
+    def forward(self, x):
+        # x: (B, C_in, T)  -> (B, T, C_in) -> Linear -> (B, T, C_out) -> (B, C_out, T)
+        x = x.transpose(1, 2)
+        x = self.proj(x)
+        x = x.transpose(1, 2)
+        return x
+
+
 class PatchFrequencyEmbedding(nn.Module):
     def __init__(self, emb_size=256, n_freq=101):
         super().__init__()
@@ -107,7 +137,9 @@ class BIOTEncoder(nn.Module):
             onesided = True,
             return_complex = True,
         )
-        return torch.abs(spectral)
+        # return torch.abs(spectral)
+        spectral_abs = torch.sqrt(spectral.real.pow(2) + spectral.imag.pow(2))
+        return spectral_abs
 
     def forward(self, x, n_channel_offset=0, perturb=False):
         """

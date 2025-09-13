@@ -21,6 +21,7 @@ from model import (
     FFCL,
     STTransformer,
     BIOTClassifier,
+    Conv1dWithConstraint,
 )
 from utils import TUEVLoader, HARLoader
 
@@ -262,17 +263,34 @@ def supervised(args):
         )
 
     elif args.model == "BIOT":
-        model = BIOTClassifier(
+        # model = BIOTClassifier(
+        #     n_classes=args.n_classes,
+        #     # set the n_channels according to the pretrained model if necessary
+        #     n_channels=args.in_channels,
+        #     n_fft=args.token_size,
+        #     hop_length=args.hop_length,
+        # )
+        # if args.pretrain_model_path and (args.sampling_rate == 200):
+        #     model.biot.load_state_dict(torch.load(args.pretrain_model_path))
+        #     print(f"load pretrain model from {args.pretrain_model_path}")
+
+        chan_conv = Conv1dWithConstraint(
+            in_channels=args.downstream_chs,
+            out_channels=args.in_channels,
+            kernel_size=1,
+            bias=False,
+            max_norm=1.0,
+        )
+        biot = BIOTClassifier(
             n_classes=args.n_classes,
-            # set the n_channels according to the pretrained model if necessary
             n_channels=args.in_channels,
             n_fft=args.token_size,
             hop_length=args.hop_length,
         )
+        model = nn.Sequential(chan_conv, biot)
         if args.pretrain_model_path and (args.sampling_rate == 200):
             model.biot.load_state_dict(torch.load(args.pretrain_model_path))
             print(f"load pretrain model from {args.pretrain_model_path}")
-
     else:
         raise NotImplementedError
     lightning_model = LitModel_finetune(args, model)
@@ -330,6 +348,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--in_channels", type=int, default=12, help="number of input channels"
     )
+    parser.add_argument("--downstream_chs", type=int,
+                        default=306, help="number of input channels for downstream dataset")
     parser.add_argument(
         "--sample_length", type=float, default=10, help="length (s) of sample"
     )
