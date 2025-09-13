@@ -1,9 +1,19 @@
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
 from utils.util import to_tensor
-
+import re
 import lmdb
 import pickle
+
+def extract_mode_from_key(key):
+    # example: test-Data_Sample01-13
+    mode = key.split('-')[0]
+    return mode
+
+def extract_subj_from_key(key):
+    # example: test-Data_Sample01-13
+    subj = key.split('-')[1][-2:]
+    return int(subj)
 
 class CustomDataset(Dataset):
     def __init__(
@@ -35,6 +45,19 @@ class CustomDataset(Dataset):
         y_label = np.array([x[1] for x in batch])
         return to_tensor(x_data), to_tensor(y_label).long()
 
+class CustomDatasetBySubj(Dataset):
+    def __init__(self, data_dir, keys):
+        self.db = lmdb.open(data_dir, readonly=True, lock=False, readahead=True, meminit=False)
+        self.keys = keys
+    
+    def __len__(self):
+        return len(self.keys)
+    
+    def __getitem__(self, batch):
+        x_data = np.array([x[0] for x in batch])
+        y_label = np.array([x[1] for x in batch])
+        return to_tensor(x_data), to_tensor(y_label).long()
+
 # 把有标签数据集包装成“无标签视图”
 class UnlabeledWrapper(Dataset):
     def __init__(self, base_ds):
@@ -56,7 +79,49 @@ class LoadDataset(object):
         self.params = params
         self.datasets_dir = params.datasets_dir
 
-    def get_data_loader(self):
+    def get_data_loaders_by_subj(self, config : None):
+        if config is None:
+            print("Using default config for subject split")
+            config = {
+                "train": range(1, 12), 
+                "val": range(12, 14), 
+                "test": range(14, 16)
+            }
+
+        db = lmdb.open(self.datasets_dir, readonly=True, lock=False, readahead=True, meminit=False)
+        all_keys = pickle.loads(db.get('__keys__'.encode()))
+        all_keys = all_keys['train'] + all_keys['val'] + all_keys['test']
+
+        for key in all_keys:
+            mode = extract_mode_from_key(key)
+            subj = extract_subj_from_key(key)
+        
+        new_train_keys = []
+        new_val_keys = []
+        new_test_keys = []
+        for key in all_keys:
+            mode = extract_mode_from_key(key)
+            subj = extract_subj_from_key(key)
+            if subj in config['train']:
+                new_train_keys.append(key)
+            elif subj in config['val']:
+                new_val_keys.append(key)
+            elif subj in config['test']:
+                new_test_keys.append(key)
+
+        new_train_set = CustomDatasetBySubj(self.datasets_dir, new_train_keys)
+        new_val_set = CustomDatasetBySubj(self.datasets_dir, new_val_keys)
+        new_test_set = CustomDatasetBySubj(self.datasets_dir, new_test_keys)
+        print(len(new_train_set), len(new_val_set), len(new_test_set))
+        print(len(new_train_set) + len(new_val_set) + len(new_test_set))
+        return new_train_set, new_val_set, new_test_set
+    
+    def get_data_loader(self, split_by : str = 'default', config : dict = None):
+        """
+        """
+        if split_by == 'subject':
+            return self.get_data_loaders_by_subj(config)
+        
         train_set = CustomDataset(self.datasets_dir, mode='train')
         val_set = CustomDataset(self.datasets_dir, mode='val')
         test_set = CustomDataset(self.datasets_dir, mode='test')
@@ -84,8 +149,12 @@ class LoadDataset(object):
         return data_loader
 
 
-    def get_target_loaders(self):
+    def get_target_loaders(self, split_by : str = 'default'):
+        # TODO: support splitting via subj ids
         # 目标域无标签训练：基于 train split，但抹掉标签
+        if split_by != 'default':
+            raise NotImplementedError(f"Splitting by {split_by} is not supported for speech dataset")
+
         target_train_set = UnlabeledWrapper(CustomDataset(self.datasets_dir, mode='train'))
         self.target_train_loader = DataLoader(
             target_train_set,
@@ -104,3 +173,16 @@ class LoadDataset(object):
         )
 
         return self.target_train_loader, self.target_test_loader
+
+if __name__ == "__main__":
+    datasets_dir = "/home/ydeng/datasets/processed/BCIC2020-3/"
+    params = {
+        "datasets_dir": datasets_dir,
+        "batch_size": 128,
+    }
+    from types import SimpleNamespace
+    params = SimpleNamespace(**params)
+    load_dataset = LoadDataset(params)
+    train_set, val_set, test_set = load_dataset.get_data_loaders_by_subj()
+    print(len(train_set), len(val_set), len(test_set))
+    print(len(train_set) + len(val_set) + len(test_set))
