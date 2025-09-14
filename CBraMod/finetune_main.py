@@ -5,7 +5,7 @@ import numpy as np
 import torch
 
 from datasets import faced_dataset, seedv_dataset, physio_dataset, shu_dataset, isruc_dataset, chb_dataset, \
-    speech_dataset, mumtaz_dataset, seedvig_dataset, stress_dataset, tuev_dataset, tuab_dataset, bciciv2a_dataset, chisco_dataset
+    speech_dataset, mumtaz_dataset, seedvig_dataset, stress_dataset, tuev_dataset, tuab_dataset, bciciv2a_dataset, chisco_dataset, cueless_dataset
 from finetune_trainer import Trainer
 from models import model_for_faced, model_for_seedv, model_for_physio, model_for_shu, model_for_isruc, model_for_chb, \
     model_for_speech, model_for_mumtaz, model_for_seedvig, model_for_stress, model_for_tuev, model_for_tuab, \
@@ -45,7 +45,9 @@ def main():
     """############ Downstream dataset settings ############"""
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='[FACED, SEED-V, PhysioNet-MI, SHU-MI, ISRUC, CHB-MIT, BCIC2020-3, Mumtaz2016, '
-                             'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco]')
+                             'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco], cueless')
+    parser.add_argument('--split_by', type=str, default='default', help='[default, subject]') # only for cueless and speech
+    parser.add_argument('--task', type=str, default='word_pred', help='[word_pred, subj_pred]') # only for cueless
     parser.add_argument('--datasets_dir', type=str,
                         default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
                         help='datasets_dir')
@@ -116,7 +118,7 @@ def main():
         t.train_for_binaryclass()
     elif params.downstream_dataset == 'BCIC2020-3':
         load_dataset = speech_dataset.LoadDataset(params)
-        data_loader = load_dataset.get_data_loader()
+        data_loader = load_dataset.get_data_loader(params.split_by) # TODO, input config, now default
         model = model_for_speech.Model(params)
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()
@@ -162,6 +164,15 @@ def main():
         model = model_for_bciciv2a.Model(params)
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()
+    elif params.downstream_dataset == 'cueless':
+        load_dataset = cueless_dataset.LoadDataset(params)
+        data_loader = load_dataset.get_data_loader(params.split_by, params.task)
+        raise NotImplementedError(f"modle_for_cueless not implemented")
+        # model = model_for_cueless.Model(params)
+        # t = Trainer(params, data_loader, model)
+        # t.train_for_multiclass()
+    else:
+        raise ValueError(f"Dataset {params.downstream_dataset} not supported")
     print('Done!!!!!')
 
 
