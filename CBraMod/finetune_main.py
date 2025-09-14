@@ -163,7 +163,7 @@ def main():
     elif params.downstream_dataset == 'cueless':
         load_dataset = cueless_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader(params.split_by, params.task)
-        raise NotImplementedError(f"Dataset {params.downstream_dataset} not supported")
+        raise NotImplementedError(f"modle_for_cueless not implemented")
         # model = model_for_cueless.Model(params)
         # t = Trainer(params, data_loader, model)
         # t.train_for_multiclass()
