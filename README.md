@@ -32,13 +32,13 @@ Use `./r ${YOUR_COMMAND}` to submit your shell scripts. E.g., if you want to run
 ```
 
 
-## Dataset Configuration
-* `get_data_loader()` can accept two optional params (`split_by` and `config`)
-* For `split_by="subject"`, the config contains the ranges of subj ids, e.g.,
+## Optional params for datasets
+* `get_data_loader()` can accept two optional params (e.g., `split_by(subject/session)`, `task(word_pred/subj_pred)` and `config`)
+* The `config` includes ranges of training, validation and test sets.
 ```python
 config = {
-    "train": range(1, 12), 
-    "val": range(12, 14), 
-    "test": range(14, 16)
+    "train": range(0, 8),
+    "val": range(8, 9),
+    "test": range(9, 10)
 }
 ```
