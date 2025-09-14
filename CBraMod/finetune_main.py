@@ -37,6 +37,10 @@ def main():
     # all_patch_reps_twolayer: use all patch features with a two-layer classifier;
     # all_patch_reps_onelayer: use all patch features with a one-layer classifier;
     # avgpooling_patch_reps: use average pooling for patch features;
+    parser.add_argument('--lora_r', type=int, default=8, help='lora_r')
+    parser.add_argument('--lora_alpha', type=int, default=16, help='lora_alpha')
+    parser.add_argument('--lora_dropout', type=float, default=0.05, help='lora_dropout')
+    parser.add_argument('--lora_targets', type=list, default=["out_proj", "linear1", "linear2"], help='lora_targets')
 
     """############ Downstream dataset settings ############"""
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
