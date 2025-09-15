@@ -528,6 +528,16 @@ class UnlabeledWrapper(Dataset):
         x_data = np.array(batch)
         return to_tensor(x_data)    # 返回仅包含 x 的张量
 
+def update_collate_fn_for_biot(dataloaders: dict[str, DataLoader]):
+    for split, dataloader in dataloaders.items():
+        def collate_fn(batch):
+            x_data = np.array([x.reshape(x.shape[0], -1) for x, _ in batch])
+            y_label = np.array([y for _, y in batch])
+            print(x_data.shape, y_label.shape)
+            return torch.from_numpy(x_data).float(), torch.from_numpy(y_label).long()
+        dataloader.collate_fn = collate_fn
+    return dataloaders
+
 class BCIC2020_3_LoadDataset(object):
     def __init__(self, params):
         self.params = params

@@ -13,6 +13,8 @@ from pytorch_lightning.strategies import DDPStrategy
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pyhealth.metrics import multiclass_metrics_fn
+from CBraMod.datasets import speech_dataset # TODO: use this instead of BIOT/utils.py
+from CBraMod.datasets import cueless_dataset
 
 from model import (
     SPaRCNet,
@@ -24,7 +26,7 @@ from model import (
     Conv1dWithConstraint,
     ChannelLinear,
 )
-from utils import SaveBestStateDict, TUEVLoader, HARLoader, BCIC2020_3_LoadDataset
+from utils import SaveBestStateDict, TUEVLoader, HARLoader, BCIC2020_3_LoadDataset, update_collate_fn_for_biot
 
 
 class LitModel_finetune(pl.LightningModule):
@@ -213,7 +215,20 @@ def prepare_BCIC2020_dataloader(args):
 
     return load_dataset['train'], load_dataset['val'], load_dataset['test']
 
+def prepare_cueless_dataloader(args):
+    # set random seed
+    seed = 12345
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
 
+    dataloader = cueless_dataset.LoadDataset(args)
+    load_dataset = dataloader.get_data_loader(args.split_by, args.task) # TODO: config
+
+    load_dataset = update_collate_fn_for_biot(load_dataset)
+
+    return load_dataset['train'], load_dataset['val'], load_dataset['test']
 
 
 
@@ -223,8 +238,10 @@ def supervised(args):
         train_loader, test_loader, val_loader = prepare_TUEV_dataloader(args)
     if args.dataset == "BCIC2020-3":
         train_loader, test_loader, val_loader = prepare_BCIC2020_dataloader(args)
+    elif args.dataset == "cueless":
+        train_loader, test_loader, val_loader = prepare_cueless_dataloader(args)
     else:
-        raise NotImplementedError
+        raise NotImplementedError(f"Dataset {args.dataset} not supported")
 
     # define the model
     if args.model == "SPaRCNet":
@@ -379,6 +396,7 @@ if __name__ == "__main__":
                         default=32, help="number of workers")
     parser.add_argument("--dataset", type=str, default="TUAB", help="dataset")
     parser.add_argument('--split_by', type=str, default='default', help='[default, subject]') # only for cueless and speech
+    parser.add_argument('--task', type=str, default='word_pred', help='[word_pred, subj_pred]') # only for cueless
     parser.add_argument(
         "--model", type=str, default="SPaRCNet", help="which supervised model to use"
     )

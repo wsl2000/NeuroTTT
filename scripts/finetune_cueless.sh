@@ -6,7 +6,7 @@ DATASET_PROCESSED_CUELESS_TOP="${DATASET_PROCESSED_ROOT}/cueless/"
 DATASET_PROCESSED_CUELESS="${DATASET_PROCESSED_CUELESS_TOP}/cueless_EEG_subject_identification/Dataset/derivatives/preprocessed_eeg"
 
 PRETRAINED_WEIGHTS="./CBraMod/pretrained_weights/pretrained_weights.pth"
-MODEL_WEIGHTS_ROOT="./model_weights/shu/"
+MODEL_WEIGHTS_ROOT="./model_weights/cueless/"
 
 # finetune by session
 python CBraMod/finetune_main.py \

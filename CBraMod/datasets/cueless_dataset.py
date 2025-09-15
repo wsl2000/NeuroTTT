@@ -1,6 +1,6 @@
 from torch.utils.data import Dataset, DataLoader
 import numpy as np
-from utils.util import to_tensor
+from ..utils.util import to_tensor
 import os
 import pandas as pd
 from typing import List
