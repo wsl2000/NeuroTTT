@@ -4,6 +4,7 @@ from utils.util import to_tensor
 import os
 import pandas as pd
 from typing import List
+from scipy import signal
 
 """
 all_subject_ids = range(1, 12)
@@ -32,6 +33,11 @@ class WordPredDatasetBySubj(CustomDataset):
         self.labels_word = self.labels_word - 1 # 0-based for prediction
         
         print(len(self.indices), self.indices[:10], self.labels_word[:10])
+        # Resample eeg_data from 500 to 400 along the last dimension
+        self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
+        self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
+
+        print(self.eeg_data.shape)
     
     def __len__(self):
         return len(self.eeg_data)
@@ -52,6 +58,9 @@ class WordPredDatasetBySess(CustomDataset):
         self.eeg_data = self.eeg_data[self.indices]
         self.labels_word = self.metadata.loc[self.indices, 'words'].values
         self.labels_word = self.labels_word - 1 # 0-based for prediction
+
+        self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
+        self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
 
         print(len(self.indices), self.indices[:10], self.labels_word[:10])
 
@@ -74,7 +83,10 @@ class SubjPredDatasetBySess(CustomDataset):
         self.eeg_data = self.eeg_data[self.indices]
         self.labels_subj = self.metadata.loc[self.indices, 'subject_id'].values
         self.labels_subj = self.labels_subj - 1 # 0-based for prediction
-        
+
+        self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
+        self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
+
         print(len(self.indices), self.indices[:10], self.labels_subj[:10])
     
     def __len__(self):

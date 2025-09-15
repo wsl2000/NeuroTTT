@@ -27,3 +27,6 @@ python CBraMod/finetune_main.py \
     --model_dir ${MODEL_WEIGHTS_ROOT} \
     --use_pretrained_weights True \
     --foundation_dir ${PRETRAINED_WEIGHTS} \
+    --classifier all_patch_reps \
+    --pretext all
+

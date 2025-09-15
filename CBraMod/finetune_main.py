@@ -9,7 +9,7 @@ from datasets import faced_dataset, seedv_dataset, physio_dataset, shu_dataset, 
 from finetune_trainer import Trainer
 from models import model_for_faced, model_for_seedv, model_for_physio, model_for_shu, model_for_isruc, model_for_chb, \
     model_for_speech, model_for_mumtaz, model_for_seedvig, model_for_stress, model_for_tuev, model_for_tuab, \
-    model_for_bciciv2a, model_for_chisco
+    model_for_bciciv2a, model_for_chisco, model_for_cueless
 
 def str2bool(v):
     if v.lower() in ('yes', 'true', 't', 'y', '1'):
@@ -167,10 +167,9 @@ def main():
     elif params.downstream_dataset == 'cueless':
         load_dataset = cueless_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader(params.split_by, params.task)
-        raise NotImplementedError(f"modle_for_cueless not implemented")
-        # model = model_for_cueless.Model(params)
-        # t = Trainer(params, data_loader, model)
-        # t.train_for_multiclass()
+        model = model_for_cueless.Model(params)
+        t = Trainer(params, data_loader, model)
+        t.train_for_multiclass()
     else:
         raise ValueError(f"Dataset {params.downstream_dataset} not supported")
     print('Done!!!!!')
