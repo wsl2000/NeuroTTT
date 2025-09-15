@@ -22,8 +22,9 @@ from model import (
     STTransformer,
     BIOTClassifier,
     Conv1dWithConstraint,
+    ChannelLinear,
 )
-from utils import TUEVLoader, HARLoader
+from utils import SaveBestStateDict, TUEVLoader, HARLoader, BCIC2020_3_LoadDataset
 
 
 class LitModel_finetune(pl.LightningModule):
@@ -199,11 +200,29 @@ def prepare_HAR_dataloader(args):
     return train_loader, test_loader, val_loader
 
 
+def prepare_BCIC2020_dataloader(args):
+    # set random seed
+    seed = 12345
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+
+    dataloader = BCIC2020_3_LoadDataset(args)
+    load_dataset = dataloader.get_data_loader(args)
+
+    return load_dataset['train'], load_dataset['val'], load_dataset['test']
+
+
+
+
+
 def supervised(args):
     # get data loaders
     if args.dataset == "TUEV":
         train_loader, test_loader, val_loader = prepare_TUEV_dataloader(args)
-
+    if args.dataset == "BCIC2020-3":
+        train_loader, test_loader, val_loader = prepare_BCIC2020_dataloader(args)
     else:
         raise NotImplementedError
 
@@ -281,16 +300,24 @@ def supervised(args):
             bias=False,
             max_norm=1.0,
         )
+
+        chan_map = ChannelLinear(
+            in_channels=args.downstream_chs,
+            out_channels=args.in_channels,
+            bias=False,
+        )
+
         biot = BIOTClassifier(
             n_classes=args.n_classes,
             n_channels=args.in_channels,
             n_fft=args.token_size,
             hop_length=args.hop_length,
         )
-        model = nn.Sequential(chan_conv, biot)
+        model = nn.Sequential(chan_map, biot)
         if args.pretrain_model_path and (args.sampling_rate == 200):
-            model.biot.load_state_dict(torch.load(args.pretrain_model_path))
+            model[1].biot.load_state_dict(torch.load(args.pretrain_model_path))
             print(f"load pretrain model from {args.pretrain_model_path}")
+        
     else:
         raise NotImplementedError
     lightning_model = LitModel_finetune(args, model)
@@ -306,6 +333,13 @@ def supervised(args):
         monitor="val_cohen", patience=5, verbose=False, mode="max"
     )
 
+    # save_best_cb = SaveBestStateDict(
+    #     dirpath=args.model_dir,          # 保存目录
+    #     monitor="val_cohen",             # 例如用你现在早停监控的 val_cohen
+    #     mode="max",
+    #     filename_tpl="epoch{epoch}_acc_{acc:.5f}_kappa_{kappa:.5f}_f1_{f1:.5f}.pth"
+    # )
+  
     trainer = pl.Trainer(
         devices=[0],
         accelerator="gpu",
@@ -318,6 +352,7 @@ def supervised(args):
         callbacks=[early_stop_callback],
     )
 
+    print("Training Start!")
     # train the model
     trainer.fit(
         lightning_model, train_dataloaders=train_loader, val_dataloaders=val_loader
@@ -327,6 +362,7 @@ def supervised(args):
     pretrain_result = trainer.test(
         model=lightning_model, ckpt_path="best", dataloaders=test_loader
     )[0]
+
     print(pretrain_result)
 
 
@@ -342,6 +378,7 @@ if __name__ == "__main__":
     parser.add_argument("--num_workers", type=int,
                         default=32, help="number of workers")
     parser.add_argument("--dataset", type=str, default="TUAB", help="dataset")
+    parser.add_argument('--split_by', type=str, default='default', help='[default, subject]') # only for cueless and speech
     parser.add_argument(
         "--model", type=str, default="SPaRCNet", help="which supervised model to use"
     )
@@ -367,6 +404,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--pretrain_model_path", type=str, default="", help="pretrained model path"
     )
+
+    # for BCIC2020-3
+    parser.add_argument("--datasets_dir", type=str, required=True, help="datasets_dir")
+    parser.add_argument("--model_dir", type=str, default="./model_dir", help="model_dir")
+
     args = parser.parse_args()
     print(args)
 
