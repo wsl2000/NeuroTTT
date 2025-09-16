@@ -8,13 +8,15 @@ DATASET_PROCESSED_SPEECH="${DATASET_PROCESSED_ROOT}BCIC2020-3/processed/"
 PRETRAINED_WEIGHTS="./CBraMod/pretrained_weights/pretrained_weights.pth"
 MODEL_WEIGHTS_ROOT="./model_weights/BCIC2020-3/"
 
+SPLIT_CONFIG="./configs/speech_dataset_test_subj_val_sess.yaml"
+
 python CBraMod/finetune_main.py \
     --epochs 300 \
     --cuda 0 \
     --seed 8888 \
     --batch_size 64 \
     --lr 5e-4 \
-    --split_by subject \
+    --split_config ${SPLIT_CONFIG} \
     --multi_lr 0 \
     --weight_decay 5e-2 \
     --dropout 0.1 \

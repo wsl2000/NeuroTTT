@@ -1,0 +1,27 @@
+# can be split by session or subject
+# the partition id is based on the split_by config
+# e.g., if split_by is subject, the partition id is the subject id
+# e.g., if split_by is session, the partition id is the session id
+
+# just an example, you might need to implement your own config file
+
+# corresponds to datasets/config.py
+
+session_range: 
+  - 0
+  - 399
+
+subject_range:
+  - 1
+  - 16
+
+test_split_by: session
+val_split_by: session
+
+test_split: # from 0 to 399
+  - 350
+  - 399
+
+val_split: # from 0 to 399
+  - 300
+  - 349

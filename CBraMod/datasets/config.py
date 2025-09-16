@@ -1,0 +1,45 @@
+import yaml
+class SplitConfig:
+    def __init__(self, 
+            session_range, subject_range, 
+            test_split_by, val_split_by,
+            test_split, val_split):
+        self.session_range = session_range
+        self.subject_range = subject_range
+        self.test_split_by = test_split_by
+        self.val_split_by = val_split_by
+        self.test_split = test_split
+        self.val_split = val_split
+
+    def print_config(self):
+        print(f"Session range: {self.session_range}")
+        print(f"Subject range: {self.subject_range}")
+        print(f"Test split by: {self.test_split_by}")
+        print(f"Val split by: {self.val_split_by}")
+        print(f"Test split: {self.test_split}")
+        print(f"Val split: {self.val_split}")
+
+    def is_test(self, sess_id, subj_id):
+        if self.test_split_by == 'session':
+            if sess_id in range(self.test_split[0], self.test_split[1] + 1):
+                return True
+        elif self.test_split_by == 'subject':
+            if subj_id in range(self.test_split[0], self.test_split[1] + 1):
+                return True
+        return False
+
+    def is_val(self, sess_id, subj_id):
+        if self.val_split_by == 'session':
+            if sess_id in range(self.val_split[0], self.val_split[1] + 1):
+                return True
+        elif self.val_split_by == 'subject':
+            if subj_id in range(self.val_split[0], self.val_split[1] + 1):
+                return True
+        return False
+
+
+if __name__ == "__main__":
+    # read config from yaml
+    config = yaml.safe_load(open("configs/speech_dataset_default.yaml", "r"))
+    split_config = SplitConfig(**config)
+    split_config.print_config()

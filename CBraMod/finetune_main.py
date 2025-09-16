@@ -3,7 +3,9 @@ import random
 
 import numpy as np
 import torch
+import yaml
 
+from datasets.config import SplitConfig
 from datasets import faced_dataset, seedv_dataset, physio_dataset, shu_dataset, isruc_dataset, chb_dataset, \
     speech_dataset, mumtaz_dataset, seedvig_dataset, stress_dataset, tuev_dataset, tuab_dataset, bciciv2a_dataset, chisco_dataset, cueless_dataset
 from finetune_trainer import Trainer
@@ -46,7 +48,7 @@ def main():
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='[FACED, SEED-V, PhysioNet-MI, SHU-MI, ISRUC, CHB-MIT, BCIC2020-3, Mumtaz2016, '
                              'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco], cueless')
-    parser.add_argument('--split_by', type=str, default='default', help='[default, subject]') # only for cueless and speech
+    parser.add_argument('--split_config', type=str, help='split_config')
     parser.add_argument('--task', type=str, default='word_pred', help='[word_pred, subj_pred]') # only for cueless
     parser.add_argument('--datasets_dir', type=str,
                         default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
@@ -117,8 +119,10 @@ def main():
         t = Trainer(params, data_loader, model)
         t.train_for_binaryclass()
     elif params.downstream_dataset == 'BCIC2020-3':
+        config = yaml.safe_load(open(params.split_config, "r"))
+        config = SplitConfig(**config)
         load_dataset = speech_dataset.LoadDataset(params)
-        data_loader = load_dataset.get_data_loader(params.split_by) # TODO, input config, now default
+        data_loader = load_dataset.get_data_loader(config)
         model = model_for_speech.Model(params)
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()
