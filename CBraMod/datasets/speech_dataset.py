@@ -4,7 +4,7 @@ from utils.util import to_tensor
 import re
 import lmdb
 import pickle
-from config import SplitConfig
+from datasets.config import SplitConfig
 import yaml
 
 def extract_mode_from_key(key):
@@ -50,7 +50,7 @@ class CustomDataset(Dataset):
             pair = pickle.loads(txn.get(key.encode()))
         data = pair['sample']
         label = pair['label']
-        print(key, data.shape, label)
+        # print(key, data.shape, label)
         return data/100, label
 
     def collate(self, batch):
@@ -72,7 +72,7 @@ class CustomDatasetWithSplit(Dataset):
             pair = pickle.loads(txn.get(key.encode()))
         data = pair['sample']
         label = pair['label']
-        print(key, data.shape, label)
+        # print(key, data.shape, label)
         return data/100, label
     
     def collate(self, batch):
