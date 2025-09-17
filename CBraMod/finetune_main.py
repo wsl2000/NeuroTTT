@@ -40,21 +40,25 @@ def main():
     # all_patch_reps_onelayer: use all patch features with a one-layer classifier;
     # avgpooling_patch_reps: use average pooling for patch features;
     parser.add_argument('--lora_r', type=int, default=8, help='lora_r')
-    parser.add_argument('--lora_alpha', type=int, default=16, help='lora_alpha')
+    parser.add_argument('--lora_alpha', type=int, default=32, help='lora_alpha')
     parser.add_argument('--lora_dropout', type=float, default=0.05, help='lora_dropout')
-    parser.add_argument('--lora_targets', type=list, default=["out_proj", "linear1", "linear2"], help='lora_targets')
+    parser.add_argument('--lora_targets', type=list, default=["self_attn_s.out_proj","self_attn_t.out_proj", "linear1","linear2", "patch_embedding.spectral_proj.0",], help='lora_targets')
+
 
     """############ Downstream dataset settings ############"""
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='[FACED, SEED-V, PhysioNet-MI, SHU-MI, ISRUC, CHB-MIT, BCIC2020-3, Mumtaz2016, '
                              'SEED-VIG, MentalArithmetic, TUEV, TUAB, BCIC-IV-2a, Chisco], cueless')
     parser.add_argument('--split_config', type=str, help='split_config')
+    parser.add_argument('--test_split', type=int, default=5, help='test_split for cueless')
     parser.add_argument('--task', type=str, default='word_pred', help='[word_pred, subj_pred]') # only for cueless
     parser.add_argument('--datasets_dir', type=str,
                         default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
                         help='datasets_dir')
     parser.add_argument('--num_of_classes', type=int, default=9, help='number of classes')
     parser.add_argument('--model_dir', type=str, default='/data/wjq/models_weights/Big/BigFaced', help='model_dir')
+    parser.add_argument('--results_dir', type=str, default='./results/', help='results_dir')
+    parser.add_argument('--return_test_results', type=str2bool, default=False, help='if True, return the test results after training')
     """############ Downstream dataset settings ############"""
 
     parser.add_argument('--num_workers', type=int, default=16, help='num_workers')
@@ -170,12 +174,15 @@ def main():
         t.train_for_multiclass()
     elif params.downstream_dataset == 'cueless':
         config = yaml.safe_load(open(params.split_config, "r"))
+        config['test_split'][0], config['test_split'][1] = params.test_split, params.test_split
+        config['val_split'][0] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
+        config['val_split'][1] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
         config = SplitConfig(**config)
         load_dataset = cueless_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader(config)
         model = model_for_cueless.Model(params)
         t = Trainer(params, data_loader, model)
-        t.train_for_multiclass()
+        t.train_for_multiclass(return_test_results=params.return_test_results)
     else:
         raise ValueError(f"Dataset {params.downstream_dataset} not supported")
     print('Done!!!!!')

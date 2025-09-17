@@ -1,14 +1,19 @@
 import copy
 import os
+import json
+import re
 from timeit import default_timer as timer
 
 import numpy as np
 import torch
+from torch import nn
 from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
 import torch.nn.functional as F
 from tqdm import tqdm
 
 from finetune_evaluator import Evaluator
+
+from peft import AdaLoraConfig, get_peft_model
 
 
 class Trainer(object):
@@ -31,19 +36,68 @@ class Trainer(object):
 
         self.best_model_states = None
 
-        backbone_params = []
-        other_params = []
-        for name, param in self.model.named_parameters():
+        # 所有能想到的可能包含权重矩阵的模块名关键词
+        pattern = re.compile(
+            r".*(q_proj|k_proj|v_proj|q_proj_weight|k_proj_weight|v_proj_weight|W_q|W_k|W_v|qkv|in_proj_weight/weight|out_proj|o_proj|proj|linear1|linear2|fc1|fc2|wi|wo|dense_h_to_4h|dense_4h_to_h|dense).*"
+        )
+
+        def find_supported_modules(model):
+            supported = []
+
+            # 遍历所有 module
+            for name, module in model.named_modules():
+                if pattern.search(name):
+                    if isinstance(module, nn.Linear) or module.__class__.__name__.lower() == "conv1d":
+                        # 直接是 Linear 或 Conv1D
+                        supported.append(name)
+                    if isinstance(module, nn.Sequential):
+                        # 如果是 Sequential，递归展开
+                        for sub_name, sub_module in module.named_modules():
+                            # 生成完整名字
+                            full_name = f"{name}.{sub_name}"
+                            if isinstance(sub_module, nn.Linear) or sub_module.__class__.__name__.lower() == "conv1d":
+                                supported.append(full_name)
+ 
+            return supported
+
+        target_modules = find_supported_modules(model)
+
+        print("Supported target module names:", target_modules)
+
+        lora_cfg = AdaLoraConfig(
+            r=self.params.lora_r,
+            lora_alpha=self.params.lora_alpha,
+            lora_dropout=self.params.lora_dropout,
+            target_modules=target_modules,   # list[str]
+            bias="none",
+            task_type="FEATURE_EXTRACTION",
+            modules_to_save=['cls_block']
+        )
+        self.model = get_peft_model(self.model, lora_cfg) 
+
+        self.model.print_trainable_parameters()  # PEFT helper
+            
+        backbone_params, other_params = [], []
+
+        for name, p in self.model.named_parameters():
             if "backbone" in name:
-                backbone_params.append(param)
-
-                if params.frozen:
-                    param.requires_grad = False
+                # keep LoRA adapters trainable even if backbone is frozen
+                if "lora_" in name:
+                    p.requires_grad = True
+                elif self.params.frozen:                 
+                    p.requires_grad = False
                 else:
-                    param.requires_grad = True
+                    p.requires_grad = True
+                backbone_params.append(p)
             else:
-                other_params.append(param)
+                other_params.append(p)
 
+        trainable = [p for p in self.model.parameters() if p.requires_grad]
+        total = sum(p.numel() for p in self.model.parameters())
+        trainable_count = sum(p.numel() for p in trainable)
+        print(f"trainable: {trainable_count:,} / {total:,}")
+
+        
         if self.params.optimizer == 'AdamW':
             if self.params.multi_lr: # set different learning rates for different modules
                 self.optimizer = torch.optim.AdamW([
@@ -69,7 +123,7 @@ class Trainer(object):
         )
         print(self.model)
 
-    def train_for_multiclass(self):
+    def train_for_multiclass(self, return_test_results=False):
         f1_best = 0
         kappa_best = 0
         acc_best = 0
@@ -242,7 +296,8 @@ class Trainer(object):
                     f1_best = f1
                     cm_best = cm
                     self.best_model_states = copy.deepcopy(self.model.state_dict())
-        self.model.load_state_dict(self.best_model_states)
+        if self.best_model_states:
+            self.model.load_state_dict(self.best_model_states)
         with torch.no_grad():
             print("***************************Test************************")
             acc, kappa, f1, cm = self.test_eval.get_metrics_for_multiclass(self.model)
@@ -260,7 +315,19 @@ class Trainer(object):
             model_path = self.params.model_dir + "/epoch{}_acc_{:.5f}_kappa_{:.5f}_f1_{:.5f}.pth".format(best_f1_epoch, acc, kappa, f1)
             torch.save(self.model.state_dict(), model_path)
             print("model save in " + model_path)
-
+            if return_test_results:
+                path = self.params.results_dir + "/test_result.json"
+                os.makedirs(self.params.results_dir, exist_ok=True)
+                # Create result dictionary
+                result = {
+                    "dataset": self.params.downstream_dataset,
+                    "acc": float(acc),
+                    "kappa": float(kappa),
+                    "f1": float(f1),
+                    "subject": getattr(self.params, 'test_subj', None),  # if you have subject info
+                }
+                with open(path, 'a') as f:
+                    f.write(json.dumps(result) + '\n')
     def train_for_binaryclass(self):
         acc_best = 0
         roc_auc_best = 0

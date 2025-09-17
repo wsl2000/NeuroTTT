@@ -55,7 +55,11 @@ class Model(nn.Module):
         self.amp = AmpPretext(input_dim=2*200)
         self.phase = PhasePretext(input_dim=2*200)
 
-    def forward(self, x):
+    def forward(self, *args, **kwargs):
+        x = kwargs.get('input_ids', None)
+        if x is None:
+            raise ValueError("Expected 'input_ids' in kwargs but got None.")
+    
         bz, ch_num, seq_len, patch_size = x.shape
         feats = self.backbone(x)
         out = self.classifier(feats)
