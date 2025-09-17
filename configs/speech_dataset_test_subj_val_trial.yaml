@@ -1,9 +1,9 @@
-# can be split by session or subject
+# can be split by session, subject or trial
 # the partition id is based on the split_by config
 # e.g., if split_by is subject, the partition id is the subject id
 # e.g., if split_by is session, the partition id is the session id
 
-session_range: 
+trial_range: 
   - 0
   - 399
 
@@ -12,7 +12,7 @@ subject_range:
   - 16
 
 test_split_by: subject
-val_split_by: session
+val_split_by: trial
 
 test_split: # from 1 to 16
   - 15
