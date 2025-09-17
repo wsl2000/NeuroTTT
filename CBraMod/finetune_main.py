@@ -174,9 +174,10 @@ def main():
         t.train_for_multiclass()
     elif params.downstream_dataset == 'cueless':
         config = yaml.safe_load(open(params.split_config, "r"))
-        config['test_split'][0], config['test_split'][1] = params.test_split, params.test_split
-        config['val_split'][0] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
-        config['val_split'][1] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
+        # TODO: update this
+        # config['test_split'][0], config['test_split'][1] = params.test_split, params.test_split
+        # config['val_split'][0] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
+        # config['val_split'][1] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
         config = SplitConfig(**config)
         load_dataset = cueless_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader(config)

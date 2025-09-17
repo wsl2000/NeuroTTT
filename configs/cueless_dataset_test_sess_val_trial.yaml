@@ -1,0 +1,32 @@
+# can be split by session or subject
+# the partition id is based on the split_by config
+# e.g., if split_by is subject, the partition id is the subject id
+# e.g., if split_by is session, the partition id is the session id
+
+# just an example, you might need to implement your own config file
+
+# corresponds to datasets/config.py
+
+task: word_pred # word_pred or subj_pred
+session_range: 
+  - 1
+  - 5
+
+subject_range:
+  - 1
+  - 11
+
+# dynamic range means differnt subjects/sessions have different number of trials
+# if dynamic range, the split represents percentage from 0 to 100
+trial_range: dynamic 
+
+test_split_by: session
+val_split_by: trial
+
+test_split: 
+  - 5
+  - 5
+
+val_split: # percentage from val_split[0] to val_split[1] + 1
+  - 0
+  - 19

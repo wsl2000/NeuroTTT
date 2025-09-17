@@ -55,11 +55,18 @@ class LoadDataset(object):
 
         # Add a new column in metadata, e.g., 'new_col' initialized to 0
         self.metadata['set'] = 'invalid' 
+        # Assign a trial id for each row, indicating its rank within (subject_id, session_id) group
+        group = self.metadata.groupby(['subject_id', 'session_id'])
+        self.metadata['trial_id'] = group.cumcount()
+        self.metadata['trial_cnt'] = group.transform('size')
+        
+        # set the trial id for each subject/session, which is the index of the trial of this subject in this session
 
         for sample in self.metadata.itertuples():
-            if config.is_test(sample.session_id, sample.subject_id):
+            trial_range = (0, sample.trial_cnt - 1)
+            if config.is_test(sample.session_id, sample.subject_id, sample.trial_id, trial_range=trial_range):
                 self.metadata.loc[sample.Index, 'set'] = 'test'
-            elif config.is_val(sample.session_id, sample.subject_id):
+            elif config.is_val(sample.session_id, sample.subject_id, sample.trial_id, trial_range=trial_range):
                 self.metadata.loc[sample.Index, 'set'] = 'val'
             else:
                 self.metadata.loc[sample.Index, 'set'] = 'train'
@@ -67,7 +74,8 @@ class LoadDataset(object):
         train_indices = self.metadata[self.metadata['set'] == 'train'].index.values
         val_indices = self.metadata[self.metadata['set'] == 'val'].index.values
         test_indices = self.metadata[self.metadata['set'] == 'test'].index.values
-        
+
+
         print(len(train_indices), len(val_indices), len(test_indices))
 
         test_set = CustomDatasetWithSplit(self.eeg_data, self.metadata, test_indices, config.task)
@@ -107,7 +115,7 @@ class LoadDataset(object):
 
 if __name__ == "__main__":
     dataset_dir = "/work/projects/project02629/datasets/processed/cueless/cueless_EEG_subject_identification/Dataset/derivatives/preprocessed_eeg"
-    config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/cueless_dataset_test_subj_val_sess.yaml"
+    config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/cueless_dataset_test_subj_val_trial.yaml"
     params = {
         "datasets_dir": dataset_dir,
         "batch_size": 128,
@@ -121,6 +129,5 @@ if __name__ == "__main__":
 
     config = yaml.safe_load(open(config_file, "r"))
     config = SplitConfig(**config)
-    config.print_config()
 
     load_dataset.get_data_loader(config)
