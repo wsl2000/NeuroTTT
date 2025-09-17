@@ -17,18 +17,18 @@ def extract_subj_from_key(key):
     subj = key.split('-')[1][-2:]
     return int(subj)
 
-def extract_sess_from_key(key):
+def extract_trial_from_key(key):    
     # example: test-Data_Sample01-13
-    sess = key.split('-')[2]
-    return int(sess)
+    trial = key.split('-')[2]
+    return int(trial)
 
-def to_global_sess_id(sess_id, mode):
+def to_global_trial_id(trial_id, mode):
     if mode == 'train':
-        return sess_id
+        return trial_id
     elif mode == 'val':
-        return sess_id + 300
+        return trial_id + 300
     elif mode == 'test':
-        return sess_id + 350
+        return trial_id + 350
 
 class CustomDataset(Dataset):
     def __init__(
@@ -173,11 +173,12 @@ class LoadDataset(object):
         for key in all_keys:
             mode = extract_mode_from_key(key)
             subj = extract_subj_from_key(key)
-            sess = to_global_sess_id(extract_sess_from_key(key), mode)
+            trial = to_global_trial_id(extract_trial_from_key(key), mode)
+            sess = None
 
-            if config.is_test(sess, subj):
+            if config.is_test(sess, subj, trial):
                 test_keys.append(key)
-            elif config.is_val(sess, subj):
+            elif config.is_val(sess, subj, trial):
                 val_keys.append(key)
             else:
                 train_keys.append(key)
@@ -265,7 +266,7 @@ class LoadDataset(object):
 
 if __name__ == "__main__":
     datasets_dir = "/work/projects/project02629/datasets/processed/BCIC2020-3/processed"
-    config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/speech_dataset_test_subj_val_sess.yaml"
+    config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/speech_dataset_test_subj_val_trial.yaml"
     # config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/speech_dataset_default.yaml"
 
     params = {
