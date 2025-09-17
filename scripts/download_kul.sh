@@ -1,0 +1,16 @@
+DATASET_ROOT="/work/projects/project02629/datasets/"
+DATASET_ORIGINAL_ROOT="${DATASET_ROOT}/dataset_dir_original/"
+DATASET_PROCESSED_ROOT="${DATASET_ROOT}/processed/"
+
+DATASET_ORIGINAL_KUL="${DATASET_ORIGINAL_ROOT}/kul/"
+DATASET_PROCESSED_KUL="${DATASET_PROCESSED_ROOT}/kul/"
+
+mkdir -p ${DATASET_ORIGINAL_KUL}
+mkdir -p ${DATASET_PROCESSED_KUL}
+
+
+wget -O ${DATASET_ORIGINAL_KUL}.zip https://zenodo.org/api/records/4004271/files-archive
+
+unzip ${DATASET_ORIGINAL_KUL}.zip -d ${DATASET_ORIGINAL_KUL}
+
+rm ${DATASET_ORIGINAL_KUL}.zip
