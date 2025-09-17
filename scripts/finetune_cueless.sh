@@ -10,6 +10,9 @@ MODEL_WEIGHTS_ROOT="./model_weights/cueless/"
 
 SPLIT_CONFIG="./configs/cueless_dataset_test_subj_val_sess.yaml"
 
+for test_subject in {1..5}
+do
+echo "Processing subject: $test_subject"
 # finetune by session
 python CBraMod/finetune_main.py \
     --epochs 50 \
@@ -24,10 +27,16 @@ python CBraMod/finetune_main.py \
     --datasets_dir ${DATASET_PROCESSED_CUELESS} \
     --num_of_classes 5 \
     --split_config ${SPLIT_CONFIG} \
+    --test_split ${test_subject} \
     \
     --model_dir ${MODEL_WEIGHTS_ROOT} \
     --use_pretrained_weights True \
     --foundation_dir ${PRETRAINED_WEIGHTS} \
     --classifier all_patch_reps \
-    --pretext all
+    --pretext all \
+    --results_dir "./results/cueless/" \
+    --return_test_results True
+done
 
+
+echo "All subjects processed!"

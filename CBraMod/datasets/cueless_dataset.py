@@ -64,7 +64,7 @@ class LoadDataset(object):
             else:
                 self.metadata.loc[sample.Index, 'set'] = 'train'
 
-        train_indices = self.metadata[self.metadata['set'] == 'train'].index.values
+        train_indices = self.metadata[(self.metadata['set'] == 'train') | (self.metadata['set'] == 'val')].index.values
         val_indices = self.metadata[self.metadata['set'] == 'val'].index.values
         test_indices = self.metadata[self.metadata['set'] == 'test'].index.values
         
