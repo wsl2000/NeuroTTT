@@ -3,9 +3,12 @@ import torch.nn as nn
 from einops.layers.torch import Rearrange
 
 from .cbramod import CBraMod
-from .band import BandPretext
+# from .band import BandPretext
 from .amp import AmpPretext
-from .phase import PhasePretext
+# from .phase import PhasePretext
+# from .channel import ChannelPretext
+from .reverse import ReversePretext
+from .jigsaw import JigsawPretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -51,9 +54,12 @@ class Model(nn.Module):
                 nn.Linear(200, param.num_of_classes),
             )
 
-        self.band = BandPretext(input_dim=3*200)
+        # self.band = BandPretext(input_dim=3*200)
         self.amp = AmpPretext(input_dim=3*200)
-        self.phase = PhasePretext(input_dim=3*200)
+        # self.phase = PhasePretext(input_dim=3*200)
+        # self.channel = ChannelPretext(input_dim=3*200)
+        self.reverse = ReversePretext(input_dim=3*200)
+        self.jigsaw = JigsawPretext()
 
     def forward(self, x):
         bz, ch_num, seq_len, patch_size = x.shape

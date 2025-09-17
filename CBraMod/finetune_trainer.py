@@ -144,25 +144,54 @@ class Trainer(object):
                     phase_logits = self.model.phase.classifier(phase_feats_flat)  # (b, 8)
                     loss_phase = F.cross_entropy(phase_logits, phase_labels)
                     loss = loss_class + self.params.pretext_weight_phase * loss_phase
+                elif self.params.pretext == 'reverse':
+                    # 将输入展开为 (batch, channels, total_time)
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)         # Flatten to (b, 64, total_time)
+                    flipped_x = torch.zeros_like(x_flat)      # Placeholder for flipped data
+                    reverse_labels = []
+                    for i in range(b):
+                        # Randomly flip all channels for sample i
+                        x_flip_i, flip_label = self.model.reverse.flip_all_or_not(x_flat[i].unsqueeze(0))
+                        flipped_x[i] = x_flip_i
+                        reverse_labels.append(flip_label)
+                    reverse_labels = torch.tensor(reverse_labels, device=x.device).long()
+                    # Forward through backbone and reverse classifier
+                    feats = self.model.backbone(flipped_x.view(b, ch, seg, pts))
+                    reverse_feats = feats.mean(dim=1)                     # average over channel dim
+                    reverse_feats_flat = reverse_feats.view(b, -1)
+                    reverse_logits = self.model.reverse.classifier(reverse_feats_flat)  # (b, 2)
+                    loss_reverse = F.cross_entropy(reverse_logits, reverse_labels)
+                    # Combine main task loss and reverse loss
+                    loss = loss_class + self.params.pretext_weight_reverse * loss_reverse
+                elif self.params.pretext == 'jigsaw':
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)
+                    x_jig, jig_labels = self.model.jigsaw.make_symmetry(x_flat)  # (B,C,T), (B,)
+                    feats_jig = self.model.backbone(x_jig.view(b, ch, seg, pts))
+                    feats_jig_flat = feats_jig.mean(dim=1).view(b, -1)           # (B, 3*200)
+                    loss_jig, _ = self.model.jigsaw.loss_from_features(feats_jig_flat, jig_labels)
+        
+                    loss = loss_class + self.params.pretext_weight_jigsaw * loss_jig
                 elif self.params.pretext == 'all':
                     if alt_flag:
                         # 自监督任务步：同时计算 Band、Amp、Phase 三个任务的损失
                         b, ch, seg, pts = x.shape
                         x_flat = x.view(b, ch, seg * pts)
                         # Band 任务
-                        filtered_x = torch.zeros_like(x_flat)
-                        band_labels = []
-                        sfreq_tensor = torch.tensor([200], device=x.device)
-                        for i in range(b):
-                            fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
-                            filtered_x[i] = fx_i
-                            band_labels.append(band_idx)
-                        band_labels = torch.tensor(band_labels, device=x.device).long()
-                        feats_band = self.model.backbone(filtered_x.view(b, ch, seg, pts))
-                        band_feats = feats_band.mean(dim=1)
-                        band_feats_flat = band_feats.view(b, -1)
-                        band_logits = self.model.band.classifier(band_feats_flat)
-                        loss_band = F.cross_entropy(band_logits, band_labels)
+                        # filtered_x = torch.zeros_like(x_flat)
+                        # band_labels = []
+                        # sfreq_tensor = torch.tensor([200], device=x.device)
+                        # for i in range(b):
+                        #     fx_i, band_idx = self.model.band.reject_band(x_flat[i].unsqueeze(0), sfreq_tensor)
+                        #     filtered_x[i] = fx_i
+                        #     band_labels.append(band_idx)
+                        # band_labels = torch.tensor(band_labels, device=x.device).long()
+                        # feats_band = self.model.backbone(filtered_x.view(b, ch, seg, pts))
+                        # band_feats = feats_band.mean(dim=1)
+                        # band_feats_flat = band_feats.view(b, -1)
+                        # band_logits = self.model.band.classifier(band_feats_flat)
+                        # loss_band = F.cross_entropy(band_logits, band_labels)
                         # Amp 任务
                         scaled_x = torch.zeros_like(x_flat)
                         amp_labels = []
@@ -177,22 +206,45 @@ class Trainer(object):
                         amp_logits = self.model.amp.classifier(amp_feats_flat)
                         loss_amp = F.cross_entropy(amp_logits, amp_labels)
                         # Phase 任务
-                        shifted_x = torch.zeros_like(x_flat)
-                        phase_labels = []
+                        # shifted_x = torch.zeros_like(x_flat)
+                        # phase_labels = []
+                        # for i in range(b):
+                        #     x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
+                        #     shifted_x[i] = x_shifted_i
+                        #     phase_labels.append(phase_label)
+                        # phase_labels = torch.tensor(phase_labels, device=x.device).long()
+                        # feats_phase = self.model.backbone(shifted_x.view(b, ch, seg, pts))
+                        # phase_feats = feats_phase.mean(dim=1)
+                        # phase_feats_flat = phase_feats.view(b, -1)
+                        # phase_logits = self.model.phase.classifier(phase_feats_flat)
+                        # loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                        # reverse 任务
+                        flipped_x = torch.zeros_like(x_flat)      # Placeholder for flipped data
+                        reverse_labels = []
                         for i in range(b):
-                            x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
-                            shifted_x[i] = x_shifted_i
-                            phase_labels.append(phase_label)
-                        phase_labels = torch.tensor(phase_labels, device=x.device).long()
-                        feats_phase = self.model.backbone(shifted_x.view(b, ch, seg, pts))
-                        phase_feats = feats_phase.mean(dim=1)
-                        phase_feats_flat = phase_feats.view(b, -1)
-                        phase_logits = self.model.phase.classifier(phase_feats_flat)
-                        loss_phase = F.cross_entropy(phase_logits, phase_labels)
+                            # Randomly flip all channels for sample i
+                            x_flip_i, flip_label = self.model.reverse.flip_all_or_not(x_flat[i].unsqueeze(0))
+                            flipped_x[i] = x_flip_i
+                            reverse_labels.append(flip_label)
+                        reverse_labels = torch.tensor(reverse_labels, device=x.device).long()
+                        # Forward through backbone and reverse classifier
+                        feats = self.model.backbone(flipped_x.view(b, ch, seg, pts))
+                        reverse_feats = feats.mean(dim=1)                     # average over channel dim
+                        reverse_feats_flat = reverse_feats.view(b, -1)
+                        reverse_logits = self.model.reverse.classifier(reverse_feats_flat)  # (b, 2)
+                        loss_reverse = F.cross_entropy(reverse_logits, reverse_labels)
+                        # Combine main task loss and reverse loss
+                        # jigsaw 任务
+                        x_perm, perm_labels = self.model.jigsaw.make_symmetry(x_flat)   # (B,64,600), (B,)
+                        feats_jig = self.model.backbone(x_perm.view(b, ch, seg, pts))  # (B,64,3,200)
+                        feats_jig_flat = feats_jig.view(b, -1)                         # (B,64*3*200)
+                        loss_jig, _ = self.model.jigsaw.loss_from_features(feats_jig_flat, perm_labels)
+
                         # 总自监督损失加权求和
-                        total_pretext_loss = (self.params.pretext_weight_band * loss_band +
+                        total_pretext_loss = (self.params.pretext_weight_reverse * loss_reverse +
                                               self.params.pretext_weight_amp * loss_amp +
-                                              self.params.pretext_weight_phase * loss_phase)
+                                            #   self.params.pretext_weight_phase * loss_phase +
+                                              self.params.pretext_weight_jigsaw * loss_jig)
                         loss = total_pretext_loss  # 本步不包含主任务损失
                         alt_flag = False
                     else:
@@ -326,6 +378,50 @@ class Trainer(object):
                     phase_logits = self.model.phase.classifier(phase_feats_flat)
                     loss_phase = F.cross_entropy(phase_logits, phase_labels)
                     loss = loss_class + self.params.pretext_weight_phase * loss_phase
+                elif self.params.pretext == 'reverse':
+                    b, ch, seg, pts = x.shape
+                    x_flat = x.view(b, ch, seg * pts)         # Flatten to (b, 64, total_time)
+                    flipped_x = torch.zeros_like(x_flat)      # Placeholder for flipped data
+                    reverse_labels = []
+                    for i in range(b):
+                        # Randomly flip all channels for sample i
+                        x_flip_i, flip_label = self.model.reverse.flip_all_or_not(x_flat[i].unsqueeze(0))
+                        flipped_x[i] = x_flip_i
+                        reverse_labels.append(flip_label)
+                    reverse_labels = torch.tensor(reverse_labels, device=x.device).long()
+                    # Forward through backbone and reverse classifier
+                    feats = self.model.backbone(flipped_x.view(b, ch, seg, pts))
+                    reverse_feats = feats.mean(dim=1)                     # average over channel dim
+                    reverse_feats_flat = reverse_feats.view(b, -1)
+                    reverse_logits = self.model.reverse.classifier(reverse_feats_flat)  # (b, 2)
+                    loss_reverse = F.cross_entropy(reverse_logits, reverse_labels)
+                    # Combine main task loss and reverse loss
+                    loss = loss_class + self.params.pretext_weight_reverse * loss_reverse
+                elif self.params.pretext == 'jigsaw':
+                    x_sym, jig_labels = self.model.jigsaw.make_symmetry(x_flat)             # (B,C,T), (B,)
+                    feats_jig = self.model.backbone(x_sym.view(b, ch, seg, pts))            # (B,*,*,*)
+                    feats_jig_flat = feats_jig.view(b, -1)                                  # (B,D)
+                    loss_jig, _ = self.model.jigsaw.loss_from_features(feats_jig_flat, jig_labels)
+                    loss = loss_class + self.params.pretext_weight_jigsaw * loss_jig
+                # elif self.params.pretext == 'channel':
+                #     b, ch, seg, pts = x.shape
+                #     x_flat = x.view(b, ch, seg * pts)         # Flatten to (b, 64, total_time)
+                #     inverted_x = torch.zeros_like(x_flat)     # Placeholder for flipped-channel data
+                #     channel_labels = []
+                #     for i in range(b):
+                #         # Randomly invert one channel for sample i
+                #         x_inv_i, channel_idx = self.model.channel.invert_channel(x_flat[i].unsqueeze(0))
+                #         inverted_x[i] = x_inv_i
+                #         channel_labels.append(channel_idx)
+                #     channel_labels = torch.tensor(channel_labels, device=x.device).long()
+                #     # Forward through backbone and channel classifier
+                #     feats = self.model.backbone(inverted_x.view(b, ch, seg, pts))
+                #     channel_feats = feats.mean(dim=1)                     # average over channel dim
+                #     channel_feats_flat = channel_feats.view(b, -1)
+                #     channel_logits = self.model.channel.classifier(channel_feats_flat)  # (b, 64)
+                #     loss_channel = F.cross_entropy(channel_logits, channel_labels)
+                #     # Combine main task loss and channel loss
+                #     loss = loss_class + self.params.pretext_weight_channel * loss_channel
                 elif self.params.pretext == 'all':
                     if alt_flag:
                         b, ch, seg, pts = x.shape
@@ -355,21 +451,11 @@ class Trainer(object):
                         amp_feats_flat = amp_feats.view(b, -1)
                         amp_logits = self.model.amp.classifier(amp_feats_flat)
                         loss_amp = F.cross_entropy(amp_logits, amp_labels)
-                        shifted_x = torch.zeros_like(x_flat)
-                        phase_labels = []
-                        for i in range(b):
-                            x_shifted_i, phase_label = self.model.phase.phase_shift(x_flat[i].unsqueeze(0))
-                            shifted_x[i] = x_shifted_i
-                            phase_labels.append(phase_label)
-                        phase_labels = torch.tensor(phase_labels, device=x.device).long()
-                        feats_phase = self.model.backbone(shifted_x.view(b, ch, seg, pts))
-                        phase_feats = feats_phase.mean(dim=1)
-                        phase_feats_flat = phase_feats.view(b, -1)
-                        phase_logits = self.model.phase.classifier(phase_feats_flat)
-                        loss_phase = F.cross_entropy(phase_logits, phase_labels)
-                        total_pretext_loss = (self.params.pretext_weight_band * loss_band +
+
+                        total_pretext_loss = (self.params.pretext_weight_reverse * loss_reverse +
                                               self.params.pretext_weight_amp * loss_amp +
-                                              self.params.pretext_weight_phase * loss_phase)
+                                              self.params.pretext_weight_phase * loss_phase
+                                              )
                         loss = total_pretext_loss
                         alt_flag = False
                     else:
