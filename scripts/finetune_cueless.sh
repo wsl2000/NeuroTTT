@@ -8,6 +8,8 @@ DATASET_PROCESSED_CUELESS="${DATASET_PROCESSED_CUELESS_TOP}/cueless_EEG_subject_
 PRETRAINED_WEIGHTS="./CBraMod/pretrained_weights/pretrained_weights.pth"
 MODEL_WEIGHTS_ROOT="./model_weights/cueless/"
 
+SPLIT_CONFIG="./configs/cueless_dataset_test_subj_val_sess.yaml"
+
 # finetune by session
 python CBraMod/finetune_main.py \
     --epochs 50 \
@@ -21,8 +23,7 @@ python CBraMod/finetune_main.py \
     --downstream_dataset cueless \
     --datasets_dir ${DATASET_PROCESSED_CUELESS} \
     --num_of_classes 5 \
-    --split_by session \
-    --task word_pred \
+    --split_config ${SPLIT_CONFIG} \
     \
     --model_dir ${MODEL_WEIGHTS_ROOT} \
     --use_pretrained_weights True \

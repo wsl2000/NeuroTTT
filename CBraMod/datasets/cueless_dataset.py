@@ -5,6 +5,8 @@ import os
 import pandas as pd
 from typing import List
 from scipy import signal
+from datasets.config import SplitConfig
+import yaml
 
 """
 all_subject_ids = range(1, 12)
@@ -19,101 +21,66 @@ class CustomDataset(Dataset):
         y_label = np.array([x[1] for x in batch])
         return to_tensor(x_data), to_tensor(y_label).long()
 
-class WordPredDatasetBySubj(CustomDataset):
-    def __init__(self, data_dir, subj_ids: List[int]):
-        super(WordPredDatasetBySubj, self).__init__()
-        self.eeg_data = np.load(os.path.join(data_dir, 'all_eeg.npy'))
-        self.metadata = pd.read_csv(os.path.join(data_dir, 'all_metadata.csv'))
-
-        self.subj_ids = subj_ids
-        self.indices = self.metadata[self.metadata['subject_id'].isin(self.subj_ids)].index.values
-        
-        self.eeg_data = self.eeg_data[self.indices]
-        self.labels_word = self.metadata.loc[self.indices, 'words'].values
-        self.labels_word = self.labels_word - 1 # 0-based for prediction
-        
-        print(len(self.indices), self.indices[:10], self.labels_word[:10])
-        # Resample eeg_data from 500 to 400 along the last dimension
+class CustomDatasetWithSplit(CustomDataset):
+    def __init__(self, eeg_data, metadata, split_indices, task):
+        super(CustomDatasetWithSplit, self).__init__()
+        self.indices = split_indices
+        self.eeg_data = eeg_data[self.indices]
         self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
         self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
 
-        print(self.eeg_data.shape)
+        if task == 'word_pred':
+            self.labels = metadata.loc[self.indices, 'words'].values
+            self.labels = self.labels - 1 # 0-based for prediction
+        elif task == 'subj_pred':
+            self.labels = metadata.loc[self.indices, 'subject_id'].values
+            self.labels = self.labels - 1 # 0-based for prediction
+        else:
+            raise NotImplementedError(f"Task {task} not supported")
     
     def __len__(self):
         return len(self.eeg_data)
     
     def __getitem__(self, idx):
-        return self.eeg_data[idx], self.labels_word[idx]
-    
-
-class WordPredDatasetBySess(CustomDataset):
-    def __init__(self, data_dir, sess_ids: List[int]):
-        super(WordPredDatasetBySess, self).__init__()
-        self.eeg_data = np.load(os.path.join(data_dir, 'all_eeg.npy'))
-        self.metadata = pd.read_csv(os.path.join(data_dir, 'all_metadata.csv'))
-        
-        self.sess_ids = sess_ids
-        self.indices = self.metadata[self.metadata['session_id'].isin(self.sess_ids)].index.values
-        
-        self.eeg_data = self.eeg_data[self.indices]
-        self.labels_word = self.metadata.loc[self.indices, 'words'].values
-        self.labels_word = self.labels_word - 1 # 0-based for prediction
-
-        self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
-        self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
-
-        print(len(self.indices), self.indices[:10], self.labels_word[:10])
-
-    
-    def __len__(self):
-        return len(self.eeg_data)
-    
-    def __getitem__(self, idx):
-        return self.eeg_data[idx], self.labels_word[idx]
-
-class SubjPredDatasetBySess(CustomDataset):
-    def __init__(self, data_dir, sess_ids: List[int]):
-        super(SubjPredDatasetBySess, self).__init__()
-        self.eeg_data = np.load(os.path.join(data_dir, 'all_eeg.npy'))
-        self.metadata = pd.read_csv(os.path.join(data_dir, 'all_metadata.csv'))
-        
-        self.sess_ids = sess_ids
-        self.indices = self.metadata[self.metadata['session_id'].isin(self.sess_ids)].index.values
-
-        self.eeg_data = self.eeg_data[self.indices]
-        self.labels_subj = self.metadata.loc[self.indices, 'subject_id'].values
-        self.labels_subj = self.labels_subj - 1 # 0-based for prediction
-
-        self.eeg_data = signal.resample(self.eeg_data, 400, axis=-1)
-        self.eeg_data = self.eeg_data.reshape(self.eeg_data.shape[0], self.eeg_data.shape[1], 2, 200)
-
-        print(len(self.indices), self.indices[:10], self.labels_subj[:10])
-    
-    def __len__(self):
-        return len(self.eeg_data)
-    
-    def __getitem__(self, idx):
-        return self.eeg_data[idx], self.labels_subj[idx]
+        return self.eeg_data[idx], self.labels[idx]
 
 class LoadDataset(object):
     def __init__(self, params):
         self.params = params
         self.datasets_dir = params.datasets_dir
-    
-    def get_word_pred_loader_by_subj(self, config = None):
-        if config is None:
-            config = {
-                "train": range(1, 10),
-                "val": range(10, 11),
-                "test": range(11, 12)
-            }
+
+    def get_data_loader(self, config: SplitConfig):
+        self.eeg_data = np.load(os.path.join(self.datasets_dir, 'all_eeg.npy'))
+        self.metadata = pd.read_csv(os.path.join(self.datasets_dir, 'all_metadata.csv'))
+
+        # Add a new column in metadata, e.g., 'new_col' initialized to 0
+        self.metadata['set'] = 'invalid' 
+
+        for sample in self.metadata.itertuples():
+            if config.is_test(sample.session_id, sample.subject_id):
+                self.metadata.loc[sample.Index, 'set'] = 'test'
+            elif config.is_val(sample.session_id, sample.subject_id):
+                self.metadata.loc[sample.Index, 'set'] = 'val'
+            else:
+                self.metadata.loc[sample.Index, 'set'] = 'train'
+
+        train_indices = self.metadata[self.metadata['set'] == 'train'].index.values
+        val_indices = self.metadata[self.metadata['set'] == 'val'].index.values
+        test_indices = self.metadata[self.metadata['set'] == 'test'].index.values
         
-        train_set = WordPredDatasetBySubj(self.datasets_dir, config['train'])
-        val_set = WordPredDatasetBySubj(self.datasets_dir, config['val'])
-        test_set = WordPredDatasetBySubj(self.datasets_dir, config['test'])
-        
-        print(len(train_set), len(val_set), len(test_set))
-        
+        print(len(train_indices), len(val_indices), len(test_indices))
+
+        test_set = CustomDatasetWithSplit(self.eeg_data, self.metadata, test_indices, config.task)
+        val_set = CustomDatasetWithSplit(self.eeg_data, self.metadata, val_indices, config.task)
+        train_set = CustomDatasetWithSplit(self.eeg_data, self.metadata, train_indices, config.task)
+
+        # print(len(train_set), len(val_set), len(test_set))
+        # print(len(train_set) + len(val_set) + len(test_set))
+
+        print(len(test_set), self.metadata.loc[test_set.indices[:10]].values, test_set.indices[:10], test_set.labels[:10])
+        print(len(val_set), self.metadata.loc[val_set.indices[:10]].values, val_set.indices[:10], val_set.labels[:10])
+        print(len(train_set), self.metadata.loc[train_set.indices[:10]].values, train_set.indices[:10], train_set.labels[:10])
+
         data_loader = {
             'train': DataLoader(
                 train_set,
@@ -134,99 +101,13 @@ class LoadDataset(object):
                 shuffle=False,
             ),
         }
-
-        return data_loader
-
-    def get_word_pred_loader_by_sess(self, config = None):
-        if config is None:
-            config = {
-                'train': list(range(1, 4)),
-                'val': list(range(4, 5)),
-                'test': list(range(5, 6))
-            }
-        
-        train_set = WordPredDatasetBySess(self.datasets_dir, config['train'])
-        val_set = WordPredDatasetBySess(self.datasets_dir, config['val'])
-        test_set = WordPredDatasetBySess(self.datasets_dir, config['test'])
-        
-        print(len(train_set), len(val_set), len(test_set))
-        
-        data_loader = {
-            'train': DataLoader(
-                train_set,
-                batch_size=self.params.batch_size,
-                collate_fn=train_set.collate,
-                shuffle=True,
-            ),
-            'val': DataLoader(
-                val_set,
-                batch_size=self.params.batch_size,
-                collate_fn=val_set.collate,
-                shuffle=False,
-            ),
-            'test': DataLoader(
-                test_set,
-                batch_size=self.params.batch_size,
-                collate_fn=test_set.collate,
-                shuffle=False,
-            ),
-        }
-        
         return data_loader
     
-    def get_subj_pred_loader_by_sess(self, config = None):
-        if config is None:
-            config = {
-                'train': list(range(1, 4)),
-                'val': list(range(4, 5)),
-                'test': list(range(5, 6))
-            }
-        train_set = SubjPredDatasetBySess(self.datasets_dir, config['train'])
-        val_set = SubjPredDatasetBySess(self.datasets_dir, config['val'])
-        test_set = SubjPredDatasetBySess(self.datasets_dir, config['test'])
         
-        print(len(train_set), len(val_set), len(test_set))
-        
-        data_loader = {
-            'train': DataLoader(
-                train_set,
-                batch_size=self.params.batch_size,
-                collate_fn=train_set.collate,
-                shuffle=True,
-            ),
-            'val': DataLoader(
-                val_set,
-                batch_size=self.params.batch_size,
-                collate_fn=val_set.collate,
-                shuffle=False,
-            ),
-            'test': DataLoader(
-                test_set,
-                batch_size=self.params.batch_size,
-                collate_fn=test_set.collate,
-                shuffle=False,
-            ),
-        }
-        
-        return data_loader
-    
-    def get_data_loader(self, split_by : str = 'default', task : str = 'word_pred', config = None):
-        if task == 'word_pred':
-            if split_by == 'subject':
-                return self.get_word_pred_loader_by_subj(config)
-            elif split_by == 'session':
-                return self.get_word_pred_loader_by_sess(config)
-        elif task == 'subj_pred':
-            if split_by == 'session':
-                return self.get_subj_pred_loader_by_sess(config)
-        else:
-            raise NotImplementedError(f"Task {task} split by {split_by} not supported,"
-                        " the supported tasks are word_pred and subj_pred,"
-                        " the supported splits are subject and session")
-
 
 if __name__ == "__main__":
     dataset_dir = "/work/projects/project02629/datasets/processed/cueless/cueless_EEG_subject_identification/Dataset/derivatives/preprocessed_eeg"
+    config_file = "/work/projects/project02629/yangshen/B2T-TTT/configs/cueless_dataset_test_subj_val_sess.yaml"
     params = {
         "datasets_dir": dataset_dir,
         "batch_size": 128,
@@ -234,6 +115,12 @@ if __name__ == "__main__":
     from types import SimpleNamespace
     params = SimpleNamespace(**params)
     load_dataset = LoadDataset(params)
-    load_dataset.get_data_loader(split_by='subject', task='word_pred')
-    load_dataset.get_data_loader(split_by='session', task='word_pred')
-    load_dataset.get_data_loader(split_by='session', task='subj_pred')
+    # load_dataset.get_data_loader_legacy(split_by='subject', task='word_pred')
+    # load_dataset.get_data_loader_legacy(split_by='session', task='word_pred')
+    # load_dataset.get_data_loader_legacy(split_by='session', task='subj_pred')
+
+    config = yaml.safe_load(open(config_file, "r"))
+    config = SplitConfig(**config)
+    config.print_config()
+
+    load_dataset.get_data_loader(config)

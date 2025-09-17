@@ -3,13 +3,14 @@ class SplitConfig:
     def __init__(self, 
             session_range, subject_range, 
             test_split_by, val_split_by,
-            test_split, val_split):
+            test_split, val_split, task = None):
         self.session_range = session_range
         self.subject_range = subject_range
         self.test_split_by = test_split_by
         self.val_split_by = val_split_by
         self.test_split = test_split
         self.val_split = val_split
+        self.task = task
 
     def print_config(self):
         print(f"Session range: {self.session_range}")
@@ -18,6 +19,7 @@ class SplitConfig:
         print(f"Val split by: {self.val_split_by}")
         print(f"Test split: {self.test_split}")
         print(f"Val split: {self.val_split}")
+        print(f"Task: {self.task}")
 
     def is_test(self, sess_id, subj_id):
         if self.test_split_by == 'session':

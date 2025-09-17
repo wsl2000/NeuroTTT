@@ -169,8 +169,10 @@ def main():
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()
     elif params.downstream_dataset == 'cueless':
+        config = yaml.safe_load(open(params.split_config, "r"))
+        config = SplitConfig(**config)
         load_dataset = cueless_dataset.LoadDataset(params)
-        data_loader = load_dataset.get_data_loader(params.split_by, params.task)
+        data_loader = load_dataset.get_data_loader(config)
         model = model_for_cueless.Model(params)
         t = Trainer(params, data_loader, model)
         t.train_for_multiclass()
