@@ -39,6 +39,7 @@ def main():
     # all_patch_reps_twolayer: use all patch features with a two-layer classifier;
     # all_patch_reps_onelayer: use all patch features with a one-layer classifier;
     # avgpooling_patch_reps: use average pooling for patch features;
+    parser.add_argument('--use_lora', type=str2bool, default=False, help='use_lora')
     parser.add_argument('--lora_r', type=int, default=8, help='lora_r')
     parser.add_argument('--lora_alpha', type=int, default=32, help='lora_alpha')
     parser.add_argument('--lora_dropout', type=float, default=0.05, help='lora_dropout')
@@ -66,7 +67,7 @@ def main():
     parser.add_argument('--multi_lr', type=str2bool, default=False,
                         help='multi_lr')  # set different learning rates for different modules
     
-    parser.add_argument('--frozen', type=bool,
+    parser.add_argument('--frozen', type=str2bool,
                         default=False, help='frozen')
     parser.add_argument('--use_pretrained_weights', type=bool,
                         default=True, help='use_pretrained_weights')

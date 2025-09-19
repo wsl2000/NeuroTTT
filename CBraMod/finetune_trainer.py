@@ -9,6 +9,7 @@ import torch
 from torch import nn
 from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
 import torch.nn.functional as F
+from torch.cuda.amp import GradScaler, autocast  # 引入混合精度工具
 from tqdm import tqdm
 
 from finetune_evaluator import Evaluator
@@ -20,6 +21,8 @@ class Trainer(object):
     def __init__(self, params, data_loader, model):
         self.params = params
         self.data_loader = data_loader
+
+       # self.scaler = GradScaler()
 
         self.val_eval = Evaluator(params, self.data_loader['val'])
         self.test_eval = Evaluator(params, self.data_loader['test'])
@@ -36,53 +39,61 @@ class Trainer(object):
 
         self.best_model_states = None
 
-        # 所有能想到的可能包含权重矩阵的模块名关键词
-        pattern = re.compile(
-            r".*(q_proj|k_proj|v_proj|q_proj_weight|k_proj_weight|v_proj_weight|W_q|W_k|W_v|qkv|in_proj_weight/weight|out_proj|o_proj|proj|linear1|linear2|fc1|fc2|wi|wo|dense_h_to_4h|dense_4h_to_h|dense).*"
-        )
+        if self.params.use_lora:
+            # 所有能想到的可能包含权重矩阵的模块名关键词
+            pattern = re.compile(
+                r".*(q_proj|k_proj|v_proj|q_proj_weight|k_proj_weight|v_proj_weight|W_q|W_k|W_v|qkv|in_proj_weight/weight|out_proj|o_proj|proj|linear1|linear2|fc1|fc2|wi|wo|dense_h_to_4h|dense_4h_to_h|dense).*"
+            )
 
-        def find_supported_modules(model):
-            supported = []
+            def find_supported_modules(model):
+                supported = []
 
-            # 遍历所有 module
-            for name, module in model.named_modules():
-                if pattern.search(name):
-                    if isinstance(module, nn.Linear) or module.__class__.__name__.lower() == "conv1d":
-                        # 直接是 Linear 或 Conv1D
+                # 遍历所有 module
+                for name, module in model.named_modules():
+                    if pattern.search(name):
+                        if isinstance(module, nn.Linear) or module.__class__.__name__.lower() == "conv1d":
+                            # 直接是 Linear 或 Conv1D
+                            supported.append(name)
+                        if isinstance(module, nn.Sequential):
+                            # 如果是 Sequential，递归展开
+                            for sub_name, sub_module in module.named_modules():
+                                # 生成完整名字
+                                full_name = f"{name}.{sub_name}"
+                                if isinstance(sub_module, nn.Linear) or sub_module.__class__.__name__.lower() == "conv1d":
+                                    supported.append(full_name)
+                # 遍历所有参数
+                for name, param in model.named_parameters():
+                    if "in_proj_weight" in name:
                         supported.append(name)
-                    if isinstance(module, nn.Sequential):
-                        # 如果是 Sequential，递归展开
-                        for sub_name, sub_module in module.named_modules():
-                            # 生成完整名字
-                            full_name = f"{name}.{sub_name}"
-                            if isinstance(sub_module, nn.Linear) or sub_module.__class__.__name__.lower() == "conv1d":
-                                supported.append(full_name)
- 
-            return supported
+    
+                return supported
 
-        target_modules = find_supported_modules(model)
+            target_modules = find_supported_modules(model)
 
-        print("Supported target module names:", target_modules)
+            print("Supported target module names:", target_modules)
 
-        lora_cfg = AdaLoraConfig(
-            r=self.params.lora_r,
-            lora_alpha=self.params.lora_alpha,
-            lora_dropout=self.params.lora_dropout,
-            target_modules=target_modules,   # list[str]
-            bias="none",
-            task_type="FEATURE_EXTRACTION",
-            modules_to_save=['cls_block']
-        )
-        self.model = get_peft_model(self.model, lora_cfg) 
+            lora_cfg = AdaLoraConfig(
+                r=self.params.lora_r,
+                lora_alpha=self.params.lora_alpha,
+                lora_dropout=self.params.lora_dropout,
+                target_modules=target_modules,   # list[str]
+                bias="none",
+                task_type="FEATURE_EXTRACTION",
+                modules_to_save=['cls_block']
+            )
+            self.model = get_peft_model(self.model, lora_cfg) 
 
-        self.model.print_trainable_parameters()  # PEFT helper
+            self.model.print_trainable_parameters()  # PEFT helper
             
         backbone_params, other_params = [], []
-
+        
         for name, p in self.model.named_parameters():
             if "backbone" in name:
                 # keep LoRA adapters trainable even if backbone is frozen
-                if "lora_" in name:
+                if "in_proj_weight" in name:
+                    p.requires_grad = True
+                    #print(f"{name}: shape={p.shape}, numel={p.numel()}, requires_grad={p.requires_grad}")
+                elif "lora_" in name:
                     p.requires_grad = True
                 elif self.params.frozen:                 
                     p.requires_grad = False
@@ -97,7 +108,6 @@ class Trainer(object):
         trainable_count = sum(p.numel() for p in trainable)
         print(f"trainable: {trainable_count:,} / {total:,}")
 
-        
         if self.params.optimizer == 'AdamW':
             if self.params.multi_lr: # set different learning rates for different modules
                 self.optimizer = torch.optim.AdamW([
