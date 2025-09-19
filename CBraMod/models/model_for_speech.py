@@ -58,7 +58,8 @@ class Model(nn.Module):
     def forward(self, *args, **kwargs):
         x = kwargs.get('input_ids', None)
         if x is None:
-            raise ValueError("Expected 'input_ids' in kwargs but got None.")
+            x = args[0]
+            # raise ValueError("Expected 'input_ids' in kwargs but got None.")
     
         bz, ch_num, seq_len, patch_size = x.shape
         feats = self.backbone(x)
