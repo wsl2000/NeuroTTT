@@ -8,20 +8,16 @@ from scipy.signal import butter, iirnotch, filtfilt
 from scipy.interpolate import interp1d
 from scipy.signal import butter, lfilter
 
+import re
+import lmdb
+import pickle
+import math
 import sys
 sys.path.append(os.path.join(os.path.dirname(__file__), '../the-brains-bitter-lesson'))
 from data.dataset import ProbingDataset, PaddingCollator
 
 from torch.utils.data import Dataset, DataLoader
-import numpy as np
-import re
-import lmdb
-import pickle
-
-import os
-import math
 import pytorch_lightning as pl
-import torch
 
 class TUABLoader(torch.utils.data.Dataset):
     def __init__(self, root, files, sampling_rate=200):
@@ -447,219 +443,15 @@ def BCE(y_hat, y):
     return loss.mean()
 
 
-def to_tensor(array):
-    return torch.from_numpy(array).float()
-
-def extract_mode_from_key(key):
-    # example: test-Data_Sample01-13
-    mode = key.split('-')[0]
-    return mode
-
-def extract_subj_from_key(key):
-    # example: test-Data_Sample01-13
-    subj = key.split('-')[1][-2:]
-    return int(subj)
-
-class CustomDataset(Dataset):
-    def __init__(
-            self,
-            data_dir,
-            mode='train',
-    ):
-        super(CustomDataset, self).__init__()
-        self.db = lmdb.open(data_dir, readonly=True, lock=False, readahead=True, meminit=False)
-        with self.db.begin(write=False) as txn:
-            self.keys = pickle.loads(txn.get('__keys__'.encode()))[mode]
-
-    def __len__(self):
-        return len((self.keys))
-
-    def __getitem__(self, idx):
-        key = self.keys[idx]
-        with self.db.begin(write=False) as txn:
-            pair = pickle.loads(txn.get(key.encode()))
-        data = pair['sample']
-        data = data.reshape(data.shape[0], -1)
-        label = pair['label']
-        # print(key)
-        # print(data.shape)
-        # print(label)
-        return data/100, label
-
-    def collate(self, batch):
-        x_data = np.array([x[0] for x in batch])
-        y_label = np.array([x[1] for x in batch])
-        return to_tensor(x_data), to_tensor(y_label).long()
-
-class CustomDatasetBySubj(Dataset):
-    def __init__(self, data_dir, keys):
-        self.db = lmdb.open(data_dir, readonly=True, lock=False, readahead=True, meminit=False)
-        self.keys = keys
-    
-    def __len__(self):
-        return len(self.keys)
-    
-    def __getitem__(self, idx):
-        key = self.keys[idx]
-        with self.db.begin(write=False) as txn:
-            pair = pickle.loads(txn.get(key.encode()))
-        data = pair['sample']
-        label = pair['label']
-        return data/100, label
-    
-    def collate(self, batch):
-        x_data = np.array([x[0] for x in batch])
-        y_label = np.array([x[1] for x in batch])
-        return to_tensor(x_data), to_tensor(y_label).long()
-
-#把有标签数据集包装成“无标签视图”
-class UnlabeledWrapper(Dataset):
-    def __init__(self, base_ds):
-        self.base = base_ds
-    def __len__(self):
-        return len(self.base)
-    def __getitem__(self, idx):
-        x, _ = self.base[idx]   # 丢弃 label
-        return x
-
-    # 只拼接 x 的 collate（用于无标签训练）
-    def collate_unlabeled(self, batch):
-        # batch: List[x]，其中 x 是 numpy 数组或张量
-        x_data = np.array(batch)
-        return to_tensor(x_data)    # 返回仅包含 x 的张量
-
 def update_collate_fn_for_biot(dataloaders: dict[str, DataLoader]):
     for split, dataloader in dataloaders.items():
         def collate_fn(batch):
             x_data = np.array([x.reshape(x.shape[0], -1) for x, _ in batch])
             y_label = np.array([y for _, y in batch])
-            print(x_data.shape, y_label.shape)
             return torch.from_numpy(x_data).float(), torch.from_numpy(y_label).long()
         dataloader.collate_fn = collate_fn
     return dataloaders
 
-class BCIC2020_3_LoadDataset(object):
-    def __init__(self, params):
-        self.params = params
-        self.datasets_dir = params.datasets_dir
-
-    def get_data_loaders_by_subj(self, config = None):
-        if config is None:
-            print("Using default config for subject split")
-            config = {
-                "train": range(1, 12), 
-                "val": range(12, 14), 
-                "test": range(14, 16)
-            }
-
-        db = lmdb.open(self.datasets_dir, readonly=True, lock=False, readahead=True, meminit=False)
-        with db.begin(write=False) as txn:
-            all_keys = pickle.loads(txn.get('__keys__'.encode()))
-        all_keys = all_keys['train'] + all_keys['val'] + all_keys['test']
-
-        for key in all_keys:
-            mode = extract_mode_from_key(key)
-            subj = extract_subj_from_key(key)
-        
-        new_train_keys = []
-        new_val_keys = []
-        new_test_keys = []
-        for key in all_keys:
-            mode = extract_mode_from_key(key)
-            subj = extract_subj_from_key(key)
-            if subj in config['train']:
-                new_train_keys.append(key)
-            elif subj in config['val']:
-                new_val_keys.append(key)
-            elif subj in config['test']:
-                new_test_keys.append(key)
-
-        new_train_set = CustomDatasetBySubj(self.datasets_dir, new_train_keys)
-        new_val_set = CustomDatasetBySubj(self.datasets_dir, new_val_keys)
-        new_test_set = CustomDatasetBySubj(self.datasets_dir, new_test_keys)
-
-        print(len(new_train_set), len(new_val_set), len(new_test_set))
-
-        data_loader = {
-            'train': DataLoader(
-                new_train_set,
-                batch_size=self.params.batch_size,
-                collate_fn=new_train_set.collate,
-                shuffle=True,
-            ),
-            'val': DataLoader(
-                new_val_set,
-                batch_size=self.params.batch_size,
-                collate_fn=new_val_set.collate,
-                shuffle=False,
-            ),
-            'test': DataLoader(
-                new_test_set,
-                batch_size=self.params.batch_size,
-                collate_fn=new_test_set.collate,
-                shuffle=False,
-            ),
-        }
-        return data_loader
-    
-    def get_data_loader(self, split_by : str = 'default', config : dict = None):
-        """
-        """
-        if split_by == 'subject':
-            print("Splitting by subject")
-            return self.get_data_loaders_by_subj(config)
-        
-        train_set = CustomDataset(self.datasets_dir, mode='train')
-        val_set = CustomDataset(self.datasets_dir, mode='val')
-        test_set = CustomDataset(self.datasets_dir, mode='test')
-        print(len(train_set), len(val_set), len(test_set))
-        data_loader = {
-            'train': DataLoader(
-                train_set,
-                batch_size=self.params.batch_size,
-                collate_fn=train_set.collate,
-                shuffle=True,
-            ),
-            'val': DataLoader(
-                val_set,
-                batch_size=self.params.batch_size,
-                collate_fn=val_set.collate,
-                shuffle=False,
-            ),
-            'test': DataLoader(
-                test_set,
-                batch_size=self.params.batch_size,
-                collate_fn=test_set.collate,
-                shuffle=False,
-            ),
-        }
-        return data_loader
-
-
-    def get_target_loaders(self, split_by : str = 'default'):
-        # TODO: support splitting via subj ids
-        # 目标域无标签训练：基于 train split，但抹掉标签
-        if split_by != 'default':
-            raise NotImplementedError(f"Splitting by {split_by} is not supported for speech dataset")
-
-        target_train_set = UnlabeledWrapper(CustomDataset(self.datasets_dir, mode='train'))
-        self.target_train_loader = DataLoader(
-            target_train_set,
-            batch_size=self.params.batch_size,
-            collate_fn=target_train_set.collate_unlabeled,  # 只拼 x
-            shuffle=True,
-        )
-
-        # 目标域有标签测试：直接用 test split，保持原 collate（含 x 和 y）
-        target_test_set = CustomDataset(self.datasets_dir, mode='test')
-        self.target_test_loader = DataLoader(
-            target_test_set,
-            batch_size=self.params.batch_size,
-            collate_fn=target_test_set.collate,
-            shuffle=False,
-        )
-
-        return self.target_train_loader, self.target_test_loader
 
 class SaveBestStateDict(pl.Callback):
     def __init__(self, dirpath, monitor="val_f1", mode="max",

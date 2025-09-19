@@ -217,7 +217,7 @@ class SupervisedPretrain(nn.Module):
         self.classifier_tuab = ClassificationHead(emb_size, 1)
         self.classifier_tuev = ClassificationHead(emb_size, 6)
 
-    def forward(self, x, task="chb-mit"):
+    def forward(self, x, task="chb-mit", **kwargs):
         x = self.biot(x)
         if task == "chb-mit":
             x = self.classifier_chb_mit(x)

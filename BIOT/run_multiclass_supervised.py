@@ -1,6 +1,11 @@
 import os
 import argparse
 import pickle
+import re
+import yaml
+import sys
+import json
+sys.path.insert(0, os.path.abspath("/work/projects/project02629/codes/B2T-TTT/CBraMod"))
 
 import torch
 from tqdm import tqdm
@@ -13,8 +18,11 @@ from pytorch_lightning.strategies import DDPStrategy
 from pytorch_lightning.callbacks import ModelCheckpoint
 from pytorch_lightning.callbacks.early_stopping import EarlyStopping
 from pyhealth.metrics import multiclass_metrics_fn
-from CBraMod.datasets import speech_dataset # TODO: use this instead of BIOT/utils.py
+from CBraMod.datasets import speech_dataset
 from CBraMod.datasets import cueless_dataset
+from CBraMod.datasets.config import SplitConfig
+
+from peft import AdaLoraConfig, get_peft_model
 
 from model import (
     SPaRCNet,
@@ -26,8 +34,24 @@ from model import (
     Conv1dWithConstraint,
     ChannelLinear,
 )
-from utils import SaveBestStateDict, TUEVLoader, HARLoader, BCIC2020_3_LoadDataset, update_collate_fn_for_biot
+from BIOT.utils import SaveBestStateDict, TUEVLoader, HARLoader, update_collate_fn_for_biot
 
+class SequentialWrapper(nn.Module):
+    """包装 nn.Sequential 以支持关键字参数"""
+    def __init__(self, sequential_model):
+        super().__init__()
+        self.sequential = sequential_model
+    
+    def forward(self, *args, **kwargs):
+        # 从位置参数或关键字参数中获取输入
+        if args:
+            x = args[0]
+        elif 'input_ids' in kwargs:
+            x = kwargs['input_ids']
+        else:
+            raise ValueError("No input provided. Expected positional argument or 'input_ids' in kwargs.")
+        
+        return self.sequential(x)
 
 class LitModel_finetune(pl.LightningModule):
     def __init__(self, args, model):
@@ -35,7 +59,7 @@ class LitModel_finetune(pl.LightningModule):
         self.args = args
         self.model = model
 
-    def training_step(self, batch, batch_idx):
+    def training_step(self, batch, batch_idx): 
         X, y = batch
         prod = self.model(X)
         loss = nn.CrossEntropyLoss()(prod, y)
@@ -203,21 +227,24 @@ def prepare_HAR_dataloader(args):
 
 
 def prepare_BCIC2020_dataloader(args):
-    # set random seed
-    seed = 12345
+    seed = args.seed
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
     np.random.seed(seed)
 
-    dataloader = BCIC2020_3_LoadDataset(args)
-    load_dataset = dataloader.get_data_loader(args)
+    config = yaml.safe_load(open(args.split_config, "r"))
+    config = SplitConfig(**config)
+    load_dataset = speech_dataset.LoadDataset(args)
+    data_loader = load_dataset.get_data_loader(config)
+
+    load_dataset = update_collate_fn_for_biot(data_loader)
 
     return load_dataset['train'], load_dataset['val'], load_dataset['test']
 
+
 def prepare_cueless_dataloader(args):
-    # set random seed
-    seed = 12345
+    seed = args.seed
     torch.manual_seed(seed)
     torch.cuda.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
@@ -330,14 +357,94 @@ def supervised(args):
             n_fft=args.token_size,
             hop_length=args.hop_length,
         )
-        model = nn.Sequential(chan_map, biot)
+        model = nn.Sequential(chan_conv, biot)
+        # 包装 Sequential 模型以支持 LoRA
+        model = SequentialWrapper(model)
         if args.pretrain_model_path and (args.sampling_rate == 200):
-            model[1].biot.load_state_dict(torch.load(args.pretrain_model_path))
+            model.sequential[1].biot.load_state_dict(torch.load(args.pretrain_model_path))
             print(f"load pretrain model from {args.pretrain_model_path}")
-        
     else:
         raise NotImplementedError
     lightning_model = LitModel_finetune(args, model)
+
+    if args.use_lora:
+            # 所有能想到的可能包含权重矩阵的模块名关键词
+            # Define the updated pattern
+            pattern = re.compile(
+                r".*(to_q|to_k|to_v)$"
+            )
+
+            # for name, module in model.named_modules():
+            #     print(name, module.__class__.__name__)
+            # for name, param in model.named_parameters():
+            #     print(name, param.shape)
+            # raise
+            def find_supported_modules(model):
+                supported = []
+
+                # 遍历所有 module
+                for name, module in model.named_modules():
+                    if pattern.search(name):
+                        supported.append(name)
+                return supported
+
+            target_modules = find_supported_modules(lightning_model.model)
+
+            print("Supported target module names:", target_modules)
+
+            # Calculate total_step
+            total_step = len(train_loader) * args.epochs  # len(train_loader) gives the number of batches per epoch
+            print (f'Total training steps: {total_step}')
+
+            lora_cfg = AdaLoraConfig(
+                r=args.lora_r,
+                lora_alpha=args.lora_alpha,
+                lora_dropout=args.lora_dropout,
+                target_modules=target_modules,   # list[str]
+                bias="none",
+                task_type="FEATURE_EXTRACTION",
+                total_step=total_step,
+                #modules_to_save=['cls_block']
+            )
+            # 对 lightning_model 中的模型应用 LoRA
+            lightning_model.model = get_peft_model(lightning_model.model, lora_cfg) 
+            
+            # 更新 model 引用以保持一致性
+            model = lightning_model.model
+
+            model.print_trainable_parameters()  # PEFT helper
+            
+            # # 验证 LoRA 是否正确应用
+            # print("LoRA modules found:")
+            # for name, module in model.named_modules():
+            #     if 'lora_' in name:
+            #         print(f"  {name}: {type(module)}")
+            
+            # # 验证可训练参数中是否包含 LoRA 参数
+            # lora_params = 0
+            # for name, param in model.named_parameters():
+            #     if 'lora_' in name and param.requires_grad:
+            #         lora_params += param.numel()
+            # print(f"LoRA parameters: {lora_params:,}")
+            
+    backbone_params, other_params = [], []
+    
+    for name, p in model.named_parameters():
+        if "backbone" in name:
+            if "lora_" in name:
+                p.requires_grad = True
+            elif args.frozen:                 
+                p.requires_grad = False
+            else:
+                p.requires_grad = True
+            backbone_params.append(p)
+        else:
+            other_params.append(p)
+
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    total = sum(p.numel() for p in model.parameters())
+    trainable_count = sum(p.numel() for p in trainable)
+    print(f"trainable: {trainable_count:,} / {total:,}")
 
     # logger and callbacks
     version = f"{args.dataset}-{args.model}-{args.lr}-{args.batch_size}-{args.sampling_rate}-{args.token_size}-{args.hop_length}"
@@ -380,7 +487,27 @@ def supervised(args):
         model=lightning_model, ckpt_path="best", dataloaders=test_loader
     )[0]
 
+    if args.return_test_results:
+        path = args.results_dir + "/test_result.json"
+        os.makedirs(args.results_dir, exist_ok=True)
+        # Create result dictionary
+        result = {
+            "acc": float(pretrain_result['test_acc']),
+            "kappa": float(pretrain_result['test_cohen']),
+            "f1": float(pretrain_result['test_f1']),
+        }
+        with open(path, 'a') as f:
+            f.write(json.dumps(result) + '\n')
+
     print(pretrain_result)
+
+def str2bool(v):
+    if v.lower() in ('yes', 'true', 't', 'y', '1'):
+        return True
+    elif v.lower() in ('no', 'false', 'f', 'n', '0'):
+        return False
+    else:
+        raise argparse.ArgumentTypeError('Boolean value expected.')
 
 
 if __name__ == "__main__":
@@ -394,8 +521,9 @@ if __name__ == "__main__":
                         default=512, help="batch size")
     parser.add_argument("--num_workers", type=int,
                         default=32, help="number of workers")
+    parser.add_argument('--seed', type=int, default=3407, help='random seed')
     parser.add_argument("--dataset", type=str, default="TUAB", help="dataset")
-    parser.add_argument('--split_by', type=str, default='default', help='[default, subject]') # only for cueless and speech
+    parser.add_argument('--split_config', type=str, help='split_config')
     parser.add_argument('--task', type=str, default='word_pred', help='[word_pred, subj_pred]') # only for cueless
     parser.add_argument(
         "--model", type=str, default="SPaRCNet", help="which supervised model to use"
@@ -423,9 +551,21 @@ if __name__ == "__main__":
         "--pretrain_model_path", type=str, default="", help="pretrained model path"
     )
 
+    # loRA parameters
+    parser.add_argument('--use_lora', type=str2bool, default=False, help='use_lora')
+    parser.add_argument('--lora_r', type=int, default=8, help='lora_r')
+    parser.add_argument('--lora_alpha', type=int, default=32, help='lora_alpha')
+    parser.add_argument('--lora_dropout', type=float, default=0.05, help='lora_dropout')
+    parser.add_argument('--lora_targets', type=list, default=["linear1","linear2", "patch_embedding.spectral_proj.0",], help='lora_targets')
+
+
+
     # for BCIC2020-3
     parser.add_argument("--datasets_dir", type=str, required=True, help="datasets_dir")
     parser.add_argument("--model_dir", type=str, default="./model_dir", help="model_dir")
+    parser.add_argument('--frozen', type=str2bool, default=False, help='frozen the backbone or not')
+    parser.add_argument('--return_test_results', type=str2bool, default=True, help='return_test_results')
+    parser.add_argument("--results_dir", type=str, default="./results", help="results_dir")
 
     args = parser.parse_args()
     print(args)
