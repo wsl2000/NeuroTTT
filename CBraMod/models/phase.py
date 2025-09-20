@@ -3,7 +3,7 @@ import random
 import torch
 
 class PhasePretext(torch.nn.Module):
-    def __init__(self, input_dim, num_steps=8, prop=0.5):
+    def __init__(self, input_dim, num_steps=2, prop=0.5):
         super().__init__()
         self.input_dim = input_dim
         self.num_steps = num_steps
@@ -19,7 +19,7 @@ class PhasePretext(torch.nn.Module):
 
         # Randomly determine the phase shift
         possible_shifts = torch.linspace(
-            start=0, end=math.pi - 0.125 * math.pi, steps=8, device=x.device
+            start=0, end=math.pi - 0.5 * math.pi, steps=2, device=x.device
         )
         phase_shift_label = random.randrange(len(possible_shifts))
         phase_shift = possible_shifts[phase_shift_label]

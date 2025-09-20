@@ -8,12 +8,17 @@ import numpy as np
 from tqdm import tqdm
 import xml.etree.ElementTree as ET
 from sklearn.preprocessing import StandardScaler
+import argparse
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--original_dir', type=str)
+parser.add_argument('--processed_dir', type=str)
+args = parser.parse_args()
 
-dir_path = r'/data/datasets2/ISRUC_extracted/group1'
+dir_path = args.original_dir
 
-seq_dir = r'/data/datasets/BigDownstream/ISRUC/precessed_filter_35/seq'
-label_dir = r'/data/datasets/BigDownstream/ISRUC/precessed_filter_35/labels'
+seq_dir = args.processed_dir + '/seq'
+label_dir = args.processed_dir + '/labels'
 
 psg_f_names = []
 label_f_names = []

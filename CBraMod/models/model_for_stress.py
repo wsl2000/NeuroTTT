@@ -3,6 +3,9 @@ import torch.nn as nn
 from einops.layers.torch import Rearrange
 
 from .cbramod import CBraMod
+from .band_for_stress import BandPretext
+from .amp import AmpPretext
+from .phase import PhasePretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -51,6 +54,10 @@ class Model(nn.Module):
                 nn.Linear(200, 1),
                 Rearrange('b 1 -> (b 1)'),
             )
+
+        self.band = BandPretext(input_dim=5*200)
+        self.amp = AmpPretext(input_dim=5*200)
+        self.phase = PhasePretext(input_dim=5*200)
 
     def forward(self, x):
         bz, ch_num, seq_len, patch_size = x.shape

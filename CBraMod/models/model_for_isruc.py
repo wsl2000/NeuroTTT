@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .cbramod import CBraMod
-
+from .band_isruc import BandPretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -28,6 +28,8 @@ class Model(nn.Module):
         )
         self.sequence_encoder = nn.TransformerEncoder(encoder_layer, num_layers=1, enable_nested_tensor=False)
         self.classifier = nn.Linear(512, param.num_of_classes)
+
+        self.band = BandPretext(input_dim=30*200)
 
         # self.apply(_weights_init)
 

@@ -5,7 +5,7 @@ import lmdb
 import pickle
 import mne
 
-root_dir = '/work/projects/project02629/datasets/dataset_dir_original/MentalArithmetic/edf'
+root_dir = '/home/ydeng/datasets/dataset_dir_original/MentalArithmetic'
 files = [file for file in os.listdir(root_dir)]
 files = sorted(files)
 print(files)
@@ -29,7 +29,7 @@ selected_channels = ['EEG Fp1', 'EEG Fp2', 'EEG F3', 'EEG F4', 'EEG F7', 'EEG F8
 
 
 
-db = lmdb.open('/work/projects/project02629/datasets/processed/mental-arithmetic', map_size=1000000000)
+db = lmdb.open('/home/ydeng/datasets/processed/mental-arithmetic', map_size=1000000000)
 for files_key in files_dict.keys():
     for file in files_dict[files_key]:
         raw = mne.io.read_raw_edf(os.path.join(root_dir, file), preload=True)

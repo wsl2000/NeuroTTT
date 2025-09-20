@@ -73,7 +73,7 @@ class LoadDataset(object):
                 test_set,
                 batch_size=self.params.batch_size,
                 collate_fn=test_set.collate,
-                shuffle=True,
+                shuffle=False,
                 prefetch_factor=10,
                 num_workers=10,
             ),

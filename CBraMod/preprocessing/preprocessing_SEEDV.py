@@ -5,6 +5,7 @@ import lmdb
 import pickle
 import numpy as np
 import mne
+import argparse
 
 useless_ch = ['M1', 'M2', 'VEO', 'HEO']
 trials_of_sessions = {
@@ -23,7 +24,12 @@ labels_of_sessions = {
     '3': [2, 1, 3, 0, 4, 4, 0, 3, 2, 1, 3, 4, 1, 2, 0, ],
 }
 
-root_dir = '/data/datasets/BigDownstream/SEED-V/files'
+parser = argparse.ArgumentParser()
+parser.add_argument('--original_dir', type=str)
+parser.add_argument('--processed_dir', type=str)
+args = parser.parse_args()
+
+root_dir = args.original_dir
 files = [file for file in os.listdir(root_dir)]
 files = sorted(files)
 print(files)
@@ -40,7 +46,7 @@ dataset = {
     'test': list(),
 }
 
-db = lmdb.open('/data/datasets/BigDownstream/SEED-V/processed', map_size=15614542346)
+db = lmdb.open(args.processed_dir, map_size=15614542346)
 
 for file in files:
     raw = mne.io.read_raw_cnt(os.path.join(root_dir, file), preload=True)

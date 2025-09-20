@@ -5,7 +5,8 @@ from einops.layers.torch import Rearrange
 from .cbramod import CBraMod
 from .band import BandPretext
 from .amp import AmpPretext
-from .phase import PhasePretext
+# from .reverse import ReversePretext
+# from .temporal import TemporalPretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -53,7 +54,8 @@ class Model(nn.Module):
 
         self.band = BandPretext(input_dim=3*200)
         self.amp = AmpPretext(input_dim=3*200)
-        self.phase = PhasePretext(input_dim=3*200)
+        # self.temporal = TemporalPretext(input_dim=3*200, num_chunks=2, p_shuffle=0.5)
+        # self.reverse = ReversePretext(input_dim=3*200)
 
     def forward(self, *args, **kwargs):
         x = kwargs.get('input_ids', None)
