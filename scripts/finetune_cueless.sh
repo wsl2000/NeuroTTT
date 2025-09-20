@@ -8,35 +8,35 @@ DATASET_PROCESSED_CUELESS="${DATASET_PROCESSED_CUELESS_TOP}/cueless_EEG_subject_
 PRETRAINED_WEIGHTS="./CBraMod/pretrained_weights/pretrained_weights.pth"
 MODEL_WEIGHTS_ROOT="./model_weights/cueless/"
 
-SPLIT_CONFIG="./configs/cueless_dataset_test_sess_val_trial.yaml"
+SPLIT_CONFIG="./configs/cueless_dataset_default.yaml"
 
-for test_subject in {1..5}
+RESULTS_DIR="./results/CBraMod/cueless/lora"
+
+for seed in 3407 8888 0 1 2 
 do
-echo "Processing subject: $test_subject"
-# finetune by session
-python CBraMod/finetune_main.py \
-    --epochs 50 \
-    --cuda 0 \
-    \
-    --batch_size 64 \
-    --lr 1e-4 \
-    --weight_decay 5e-2 \
-    --dropout 0.1 \
-    \
-    --downstream_dataset cueless \
-    --datasets_dir ${DATASET_PROCESSED_CUELESS} \
-    --num_of_classes 5 \
-    --split_config ${SPLIT_CONFIG} \
-    --test_split ${test_subject} \
-    \
-    --model_dir ${MODEL_WEIGHTS_ROOT} \
-    --use_pretrained_weights True \
-    --foundation_dir ${PRETRAINED_WEIGHTS} \
-    --classifier all_patch_reps \
-    --pretext all \
-    --results_dir "./results/cueless/" \
-    --return_test_results True
+    echo "Processing seed: $seed"
+    python CBraMod/finetune_main.py \
+        --epochs 50 \
+        --cuda 0 \
+        \
+        --batch_size 32 \
+        --lr 5e-4\
+        --weight_decay 5e-2 \
+        --dropout 0.1 \
+        \
+        --downstream_dataset cueless \
+        --datasets_dir ${DATASET_PROCESSED_CUELESS} \
+        --num_of_classes 5 \
+        --split_config ${SPLIT_CONFIG} \
+        --use_lora False \
+        --return_test_results True \
+        \
+        --model_dir ${MODEL_WEIGHTS_ROOT} \
+        --use_pretrained_weights True \
+        --foundation_dir ${PRETRAINED_WEIGHTS} \
+        --classifier all_patch_reps \
+        --pretext None \
+        --results_dir ${RESULTS_DIR}
 done
-
 
 echo "All subjects processed!"

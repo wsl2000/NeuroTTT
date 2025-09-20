@@ -40,10 +40,10 @@ def main():
     # all_patch_reps_onelayer: use all patch features with a one-layer classifier;
     # avgpooling_patch_reps: use average pooling for patch features;
     parser.add_argument('--use_lora', type=str2bool, default=False, help='use_lora')
-    parser.add_argument('--lora_r', type=int, default=8, help='lora_r')
-    parser.add_argument('--lora_alpha', type=int, default=32, help='lora_alpha')
+    parser.add_argument('--lora_r', type=int, default=16, help='lora_r')
+    parser.add_argument('--lora_alpha', type=float, default=1.0, help='lora_alpha')
     parser.add_argument('--lora_dropout', type=float, default=0.05, help='lora_dropout')
-    parser.add_argument('--lora_targets', type=list, default=["self_attn_s.out_proj","self_attn_t.out_proj", "linear1","linear2", "patch_embedding.spectral_proj.0",], help='lora_targets')
+    parser.add_argument('--lora_targets', type=list, default=["q_k_v",], help='lora_targets')
 
 
     """############ Downstream dataset settings ############"""
@@ -130,7 +130,7 @@ def main():
         data_loader = load_dataset.get_data_loader(config)
         model = model_for_speech.Model(params)
         t = Trainer(params, data_loader, model)
-        t.train_for_multiclass()
+        t.train_for_multiclass(return_test_results=params.return_test_results)
     elif params.downstream_dataset == 'Chisco':
         load_dataset = chisco_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader()

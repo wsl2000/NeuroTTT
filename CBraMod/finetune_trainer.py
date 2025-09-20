@@ -14,8 +14,183 @@ from tqdm import tqdm
 
 from finetune_evaluator import Evaluator
 
-from peft import AdaLoraConfig, get_peft_model
+class LoRALayer(nn.Module):
+    """LoRA适配层, 可以附加到任何线性层"""
+    def __init__(self, in_features: int, out_features: int, r: int = 4, alpha: float = 1.0):
+        super().__init__()
+        self.r = r
+        self.alpha = alpha
+        self.scaling = alpha / r
+        
+        # LoRA参数
+        self.lora_A = nn.Parameter(torch.randn(in_features, r) * 0.01)
+        self.lora_B = nn.Parameter(torch.zeros(r, out_features))
+        
+    def forward(self, x):
+        """返回LoRA的输出: x @ A @ B * scaling"""
+        return (x @ self.lora_A @ self.lora_B) * self.scaling
 
+def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0):
+    """
+    给现有的MultiheadAttention模块添加LoRA适配,不改变原有结构
+    
+    Args:
+        attention_module: 原有的nn.MultiheadAttention实例
+        r: LoRA rank
+        alpha: LoRA scaling factor
+    """
+    embed_dim = attention_module.embed_dim
+    
+    # 获取原始模块的设备和数据类型
+    device = next(attention_module.parameters()).device
+    dtype = next(attention_module.parameters()).dtype
+    
+    # 冻结原始参数
+    for param in attention_module.parameters():
+        param.requires_grad = False
+    
+    # 为q、k、v添加LoRA层，并移到正确设备
+    attention_module.lora_q = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
+    attention_module.lora_k = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
+    attention_module.lora_v = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
+    
+    # 保存原始的forward方法
+    attention_module._original_forward = attention_module.forward
+    
+    # 替换forward方法
+    def lora_forward(query, key, value, key_padding_mask=None, need_weights=True, 
+                    attn_mask=None, average_attn_weights=True, is_causal=False):
+        
+        # 检查输入格式
+        is_batched = query.dim() == 3
+        if not is_batched:
+            query = query.unsqueeze(1)
+            key = key.unsqueeze(1)
+            value = value.unsqueeze(1)
+        
+        # 获取原始的qkv投影结果
+        # 手动进行in_proj操作以便添加LoRA
+        if attention_module.in_proj_weight is not None:
+            # 使用in_proj_weight的情况
+            w_q, w_k, w_v = attention_module.in_proj_weight.chunk(3, dim=0)
+            
+            if attention_module.in_proj_bias is not None:
+                b_q, b_k, b_v = attention_module.in_proj_bias.chunk(3, dim=0)
+            else:
+                b_q = b_k = b_v = None
+            
+            # 原始投影
+            q = F.linear(query, w_q, b_q)
+            k = F.linear(key, w_k, b_k)  
+            v = F.linear(value, w_v, b_v)
+            
+            # 添加LoRA适配
+            q = q + attention_module.lora_q(query)
+            k = k + attention_module.lora_k(key)
+            v = v + attention_module.lora_v(value)
+        else:
+            # 使用独立qkv权重的情况（较少见）
+            q = F.linear(query, attention_module.q_proj_weight, attention_module.in_proj_bias)
+            k = F.linear(key, attention_module.k_proj_weight, None)
+            v = F.linear(value, attention_module.v_proj_weight, None)
+            
+            q = q + attention_module.lora_q(query)
+            k = k + attention_module.lora_k(key)
+            v = v + attention_module.lora_v(value)
+        
+        # 执行注意力计算
+        tgt_len, bsz, embed_dim = q.shape
+        src_len = k.shape[0]
+        
+        head_dim = embed_dim // attention_module.num_heads
+        scaling = float(head_dim) ** -0.5
+        
+        # reshape for multi-head
+        q = q.contiguous().view(tgt_len, bsz * attention_module.num_heads, head_dim).transpose(0, 1)
+        k = k.contiguous().view(src_len, bsz * attention_module.num_heads, head_dim).transpose(0, 1)
+        v = v.contiguous().view(src_len, bsz * attention_module.num_heads, head_dim).transpose(0, 1)
+        
+        # attention weights
+        attn_output_weights = torch.bmm(q, k.transpose(1, 2))
+        attn_output_weights = attn_output_weights * scaling
+        
+        if attn_mask is not None:
+            attn_output_weights += attn_mask
+        
+        if key_padding_mask is not None:
+            attn_output_weights = attn_output_weights.view(bsz, attention_module.num_heads, tgt_len, src_len)
+            attn_output_weights = attn_output_weights.masked_fill(
+                key_padding_mask.unsqueeze(1).unsqueeze(2), float('-inf')
+            )
+            attn_output_weights = attn_output_weights.view(bsz * attention_module.num_heads, tgt_len, src_len)
+        
+        attn_output_weights = F.softmax(attn_output_weights, dim=-1)
+        attn_output_weights = F.dropout(attn_output_weights, p=attention_module.dropout, training=attention_module.training)
+        
+        attn_output = torch.bmm(attn_output_weights, v)
+        attn_output = attn_output.transpose(0, 1).contiguous().view(tgt_len, bsz, embed_dim)
+        
+        # 输出投影（保持原始）
+        attn_output = F.linear(attn_output, attention_module.out_proj.weight, attention_module.out_proj.bias)
+        
+        if not is_batched:
+            attn_output = attn_output.squeeze(1)
+            if need_weights:
+                attn_output_weights = attn_output_weights.squeeze(1)
+        
+        if need_weights:
+            # average attention weights over heads
+            attn_output_weights = attn_output_weights.view(bsz, attention_module.num_heads, tgt_len, src_len)
+            if average_attn_weights:
+                attn_output_weights = attn_output_weights.mean(dim=1)
+            
+            if not is_batched:
+                attn_output_weights = attn_output_weights.squeeze(0)
+            return attn_output, attn_output_weights
+        else:
+            return attn_output, None
+    
+    # 绑定新的forward方法
+    attention_module.forward = lora_forward
+    
+    return attention_module
+
+def apply_lora_to_model(model, r=4, alpha=1.0):
+    """
+    递归地给模型中所有的MultiheadAttention添加LoRA
+    完全保持原有模型结构不变
+    """
+    # 确保模型在正确设备上
+    device = next(model.parameters()).device if len(list(model.parameters())) > 0 else torch.device('cpu')
+    
+    for name, module in model.named_children():
+        if isinstance(module, nn.MultiheadAttention):
+            add_lora_to_multihead_attention(module, r=r, alpha=alpha)
+            # print(f"Added LoRA to {name} on device {device}")
+        else:
+            # 递归处理子模块
+            apply_lora_to_model(module, r=r, alpha=alpha)
+    
+    return model
+
+def get_lora_parameters(model):
+    """获取所有LoRA参数"""
+    lora_params = []
+    for module in model.modules():
+        if isinstance(module, nn.MultiheadAttention):
+            if hasattr(module, 'lora_q'):
+                lora_params.extend([module.lora_q.lora_A, module.lora_q.lora_B])
+                lora_params.extend([module.lora_k.lora_A, module.lora_k.lora_B])
+                lora_params.extend([module.lora_v.lora_A, module.lora_v.lora_B])
+    return lora_params
+
+def freeze_non_lora_parameters(model):
+    """冻结所有非LoRA参数"""
+    for name, param in model.named_parameters():
+        if 'lora_' not in name:
+            param.requires_grad = False
+        else:
+            param.requires_grad = True
 
 class Trainer(object):
     def __init__(self, params, data_loader, model):
@@ -40,91 +215,44 @@ class Trainer(object):
         self.best_model_states = None
 
         if self.params.use_lora:
-            # 所有能想到的可能包含权重矩阵的模块名关键词
-            pattern = re.compile(
-                r".*(q_proj|k_proj|v_proj|q_proj_weight|k_proj_weight|v_proj_weight|W_q|W_k|W_v|qkv|in_proj_weight/weight|out_proj|o_proj|proj|linear1|linear2|fc1|fc2|wi|wo|dense_h_to_4h|dense_4h_to_h|dense).*"
-            )
+            # 应用LoRA
+            self.model = apply_lora_to_model(self.model, r=self.params.lora_r, alpha=self.params.lora_alpha)
+            freeze_non_lora_parameters(self.model)
 
-            def find_supported_modules(model):
-                supported = []
-
-                # 遍历所有 module
-                for name, module in model.named_modules():
-                    if pattern.search(name):
-                        if isinstance(module, nn.Linear) or module.__class__.__name__.lower() == "conv1d":
-                            # 直接是 Linear 或 Conv1D
-                            supported.append(name)
-                        if isinstance(module, nn.Sequential):
-                            # 如果是 Sequential，递归展开
-                            for sub_name, sub_module in module.named_modules():
-                                # 生成完整名字
-                                full_name = f"{name}.{sub_name}"
-                                if isinstance(sub_module, nn.Linear) or sub_module.__class__.__name__.lower() == "conv1d":
-                                    supported.append(full_name)
-                # 遍历所有参数
-                for name, param in model.named_parameters():
-                    if "in_proj_weight" in name:
-                        supported.append(name)
-    
-                return supported
-
-            target_modules = find_supported_modules(model)
-
-            print("Supported target module names:", target_modules)
-
-            lora_cfg = AdaLoraConfig(
-                r=self.params.lora_r,
-                lora_alpha=self.params.lora_alpha,
-                lora_dropout=self.params.lora_dropout,
-                target_modules=target_modules,   # list[str]
-                bias="none",
-                task_type="FEATURE_EXTRACTION",
-                modules_to_save=['cls_block']
-            )
-            self.model = get_peft_model(self.model, lora_cfg) 
-
-            self.model.print_trainable_parameters()  # PEFT helper
-            
-        backbone_params, other_params = [], []
-        
-        for name, p in self.model.named_parameters():
-            if "backbone" in name:
-                # keep LoRA adapters trainable even if backbone is frozen
-                if "in_proj_weight" in name:
-                    p.requires_grad = True
-                    #print(f"{name}: shape={p.shape}, numel={p.numel()}, requires_grad={p.requires_grad}")
-                elif "lora_" in name:
-                    p.requires_grad = True
-                elif self.params.frozen:                 
-                    p.requires_grad = False
-                else:
-                    p.requires_grad = True
-                backbone_params.append(p)
-            else:
-                other_params.append(p)
-
+        # 显示可训练参数统计
         trainable = [p for p in self.model.parameters() if p.requires_grad]
         total = sum(p.numel() for p in self.model.parameters())
         trainable_count = sum(p.numel() for p in trainable)
         print(f"trainable: {trainable_count:,} / {total:,}")
+        
+        # 如果使用LoRA，优化器只训练可训练参数
+        if self.params.use_lora:
+            trainable_params = [p for p in self.model.parameters() if p.requires_grad]
+        else:
+            trainable_params = self.model.parameters()
 
         if self.params.optimizer == 'AdamW':
-            if self.params.multi_lr: # set different learning rates for different modules
+            if self.params.multi_lr and not self.params.use_lora: 
+                # 多学习率只在非LoRA模式下使用
+                backbone_params = [p for name, p in self.model.named_parameters() if "backbone" in name]
+                other_params = [p for name, p in self.model.named_parameters() if "backbone" not in name]
                 self.optimizer = torch.optim.AdamW([
                     {'params': backbone_params, 'lr': self.params.lr},
                     {'params': other_params, 'lr': self.params.lr * 5}
                 ], weight_decay=self.params.weight_decay)
             else:
-                self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.params.lr,
+                self.optimizer = torch.optim.AdamW(trainable_params, lr=self.params.lr,
                                                    weight_decay=self.params.weight_decay)
         else:
-            if self.params.multi_lr:
+            if self.params.multi_lr and not self.params.use_lora:
+                backbone_params = [p for name, p in self.model.named_parameters() if "backbone" in name]
+                other_params = [p for name, p in self.model.named_parameters() if "backbone" not in name]
                 self.optimizer = torch.optim.SGD([
                     {'params': backbone_params, 'lr': self.params.lr},
                     {'params': other_params, 'lr': self.params.lr * 5}
                 ],  momentum=0.9, weight_decay=self.params.weight_decay)
             else:
-                self.optimizer = torch.optim.SGD(self.model.parameters(), lr=self.params.lr, momentum=0.9,
+                self.optimizer = torch.optim.SGD(trainable_params, lr=self.params.lr, momentum=0.9,
                                                  weight_decay=self.params.weight_decay)
 
         self.data_length = len(self.data_loader['train'])
@@ -354,7 +482,7 @@ class Trainer(object):
                 y = y.cuda()
                 pred = self.model(x)
 
-                loss = self.criterion(pred, y)
+                loss_class = self.criterion(pred, y)
                 # 根据预训练任务配置，计算自监督任务损失
                 if self.params.pretext == 'band':
                     b, ch, seg, pts = x.shape
