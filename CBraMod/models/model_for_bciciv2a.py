@@ -2,7 +2,9 @@ import torch
 import torch.nn as nn
 from einops.layers.torch import Rearrange
 from .cbramod import CBraMod
-
+from .band_for_mi import BandPretext
+from .phase_for_mi import PhasePretext
+from .temporal import TemporalPretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -47,6 +49,10 @@ class Model(nn.Module):
                 nn.Dropout(param.dropout),
                 nn.Linear(200, param.num_of_classes),
             )
+
+        self.band = BandPretext(input_dim=4 * 200)
+        self.phase = PhasePretext(input_dim=4 * 200)
+        self.temporal = TemporalPretext(input_dim=4 * 200, num_chunks=2, p_shuffle=0.5)
 
     def forward(self, x):
         # x = x / 100

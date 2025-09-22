@@ -19,7 +19,7 @@ class CustomDataset(Dataset):
     def collate(self, batch):
         x_data = np.array([x[0] for x in batch])
         y_label = np.array([x[1] for x in batch])
-        return to_tensor(x_data), to_tensor(y_label).long()
+        return to_tensor(x_data)/10, to_tensor(y_label).long()
 
 class CustomDatasetWithSplit(CustomDataset):
     def __init__(self, eeg_data, metadata, split_indices, task):

@@ -14,7 +14,7 @@ import pandas as pd
 import numpy as np
 
 parser = argparse.ArgumentParser()
-parser.add_argument('--processed_dir', type=str, default='/work/projects/project02629/datasets/processed/cueless/cueless_EEG_subject_identification/Dataset/derivatives/preprocessed_eeg')
+parser.add_argument('--processed_dir', type=str, default='/home/ydeng/datasets/dataset_dir_original/cueless/Dataset/derivatives/preprocessed_eeg')
 args = parser.parse_args()
 data_path_template = args.processed_dir + '/sub-{:02d}/ses-{:02d}/eeg/sub-{:02d}_ses-{:02d}_eeg.fif'
 

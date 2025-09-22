@@ -22,8 +22,7 @@ class BandPretext(torch.nn.Module):
         self.bands: List[Tuple[float, float]] = [
             (3.0, 7.0),    # Theta (narrow)
             (8.0, 13.0),   # Mu
-            (13.0, 20.0),  # Low Beta
-            (20.0, 30.0),  # High Beta
+            (13.0, 30.0),  # Low Beta
             (30.0, 45.0),  # Low Gamma (optional but included here)
         ]
 

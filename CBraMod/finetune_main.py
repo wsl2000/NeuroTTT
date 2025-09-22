@@ -80,6 +80,7 @@ def main():
     parser.add_argument('--pretext_weight_phase', type=float, default=0.6)
     parser.add_argument('--pretext_weight_reverse', type=float, default=0.6)
     parser.add_argument('--pretext_weight_temporal', type=float, default=0.3)
+    parser.add_argument('--pretext_weight_channel', type=float, default=0.6)
 
     params = parser.parse_args()
     print('multi-lr is {}'.format(params.multi_lr))

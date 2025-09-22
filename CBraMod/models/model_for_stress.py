@@ -4,8 +4,9 @@ from einops.layers.torch import Rearrange
 
 from .cbramod import CBraMod
 from .band_for_stress import BandPretext
-from .amp import AmpPretext
-from .phase import PhasePretext
+# from .amp import AmpPretext
+from .phase_for_stress import PhasePretext
+from .channel_for_stress import ChannelPretext
 
 class Model(nn.Module):
     def __init__(self, param):
@@ -56,8 +57,9 @@ class Model(nn.Module):
             )
 
         self.band = BandPretext(input_dim=5*200)
-        self.amp = AmpPretext(input_dim=5*200)
-        self.phase = PhasePretext(input_dim=5*200)
+        # self.amp = AmpPretext(input_dim=5*200)
+        # self.phase = PhasePretext(input_dim=5*200)
+        self.channel = ChannelPretext(input_dim=5*200)
 
     def forward(self, x):
         bz, ch_num, seq_len, patch_size = x.shape
