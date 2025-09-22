@@ -15,8 +15,8 @@ from tqdm import tqdm
 from finetune_evaluator import Evaluator
 
 class LoRALayer(nn.Module):
-    """LoRA适配层, 可以附加到任何线性层"""
-    def __init__(self, in_features: int, out_features: int, r: int = 4, alpha: float = 1.0):
+    """LoRA适配层，可以附加到任何线性层"""
+    def __init__(self, in_features: int, out_features: int, r: int = 4, alpha: float = 1.0, dropout: float = 0.0):
         super().__init__()
         self.r = r
         self.alpha = alpha
@@ -26,18 +26,23 @@ class LoRALayer(nn.Module):
         self.lora_A = nn.Parameter(torch.randn(in_features, r) * 0.01)
         self.lora_B = nn.Parameter(torch.zeros(r, out_features))
         
+        # 添加dropout
+        self.dropout = nn.Dropout(dropout)
+        
     def forward(self, x):
-        """返回LoRA的输出: x @ A @ B * scaling"""
-        return (x @ self.lora_A @ self.lora_B) * self.scaling
-
-def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0):
+        """返回LoRA的输出: x @ A @ B * scaling，并应用dropout"""
+        lora_output = self.dropout(x @ self.lora_A) @ self.lora_B
+        return lora_output * self.scaling
+    
+def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0, dropout=0.0):
     """
-    给现有的MultiheadAttention模块添加LoRA适配,不改变原有结构
+    给现有的MultiheadAttention模块添加LoRA适配，不改变原有结构
     
     Args:
         attention_module: 原有的nn.MultiheadAttention实例
         r: LoRA rank
         alpha: LoRA scaling factor
+        dropout: LoRA dropout rate
     """
     embed_dim = attention_module.embed_dim
     
@@ -49,10 +54,11 @@ def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0):
     for param in attention_module.parameters():
         param.requires_grad = False
     
-    # 为q、k、v添加LoRA层，并移到正确设备
-    attention_module.lora_q = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
-    attention_module.lora_k = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
-    attention_module.lora_v = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha).to(device=device, dtype=dtype)
+    # 为q、k、v和out_proj添加LoRA层，并移到正确设备
+    attention_module.lora_q = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha, dropout=dropout).to(device=device, dtype=dtype)
+    attention_module.lora_k = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha, dropout=dropout).to(device=device, dtype=dtype)
+    attention_module.lora_v = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha, dropout=dropout).to(device=device, dtype=dtype)
+    attention_module.lora_out_proj = LoRALayer(embed_dim, embed_dim, r=r, alpha=alpha, dropout=dropout).to(device=device, dtype=dtype)
     
     # 保存原始的forward方法
     attention_module._original_forward = attention_module.forward
@@ -130,20 +136,20 @@ def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0):
         attn_output = torch.bmm(attn_output_weights, v)
         attn_output = attn_output.transpose(0, 1).contiguous().view(tgt_len, bsz, embed_dim)
         
-        # 输出投影（保持原始）
+        # 输出投影+LoRA
         attn_output = F.linear(attn_output, attention_module.out_proj.weight, attention_module.out_proj.bias)
-        
+        attn_output = attn_output + attention_module.lora_out_proj(attn_output)
+
         if not is_batched:
             attn_output = attn_output.squeeze(1)
             if need_weights:
                 attn_output_weights = attn_output_weights.squeeze(1)
-        
+
         if need_weights:
             # average attention weights over heads
             attn_output_weights = attn_output_weights.view(bsz, attention_module.num_heads, tgt_len, src_len)
             if average_attn_weights:
                 attn_output_weights = attn_output_weights.mean(dim=1)
-            
             if not is_batched:
                 attn_output_weights = attn_output_weights.squeeze(0)
             return attn_output, attn_output_weights
@@ -154,24 +160,52 @@ def add_lora_to_multihead_attention(attention_module, r=4, alpha=1.0):
     attention_module.forward = lora_forward
     
     return attention_module
+def add_lora_to_linear(linear_module, r=4, alpha=1.0, dropout=0.0):
+    """给普通的Linear层添加LoRA"""
+    in_features = linear_module.in_features
+    out_features = linear_module.out_features
+    
+    # 获取原始模块的设备和数据类型
+    device = next(linear_module.parameters()).device
+    dtype = next(linear_module.parameters()).dtype
+    
+    # 冻结原始参数
+    for param in linear_module.parameters():
+        param.requires_grad = False
+    
+    # 添加LoRA层
+    linear_module.lora_layer = LoRALayer(in_features, out_features, r=r, alpha=alpha, dropout=dropout).to(device=device, dtype=dtype)
+    
+    # 保存原始forward
+    linear_module._original_forward = linear_module.forward
+    
+    # 替换forward方法
+    def lora_forward(x):
+        original_output = linear_module._original_forward(x)
+        lora_output = linear_module.lora_layer(x)
+        return original_output + lora_output
+    
+    linear_module.forward = lora_forward
+    return linear_module
 
-def apply_lora_to_model(model, r=4, alpha=1.0):
+def apply_lora_to_model(model, r=4, alpha=1.0, dropout=0.0):
     """
     递归地给模型中所有的MultiheadAttention添加LoRA
-    完全保持原有模型结构不变
+    只针对QKV投影
     """
     # 确保模型在正确设备上
     device = next(model.parameters()).device if len(list(model.parameters())) > 0 else torch.device('cpu')
     
     for name, module in model.named_children():
         if isinstance(module, nn.MultiheadAttention):
-            add_lora_to_multihead_attention(module, r=r, alpha=alpha)
-            # print(f"Added LoRA to {name} on device {device}")
+            add_lora_to_multihead_attention(module, r=r, alpha=alpha, dropout=dropout)
+            # print(f"Added LoRA to MultiheadAttention: {name}")
         else:
             # 递归处理子模块
-            apply_lora_to_model(module, r=r, alpha=alpha)
+            apply_lora_to_model(module, r=r, alpha=alpha, dropout=dropout)
     
     return model
+
 
 def get_lora_parameters(model):
     """获取所有LoRA参数"""
@@ -187,10 +221,13 @@ def get_lora_parameters(model):
 def freeze_non_lora_parameters(model):
     """冻结所有非LoRA参数"""
     for name, param in model.named_parameters():
-        if 'lora_' not in name:
-            param.requires_grad = False
-        else:
+        # 只保留LoRA(qkv)和out_proj权重为可训练
+        if 'lora_' in name:
             param.requires_grad = True
+        if 'backbone' in name:
+            param.requires_grad = True
+        else:
+            param.requires_grad = False
 
 class Trainer(object):
     def __init__(self, params, data_loader, model):
@@ -216,7 +253,7 @@ class Trainer(object):
 
         if self.params.use_lora:
             # 应用LoRA
-            self.model = apply_lora_to_model(self.model, r=self.params.lora_r, alpha=self.params.lora_alpha)
+            self.model = apply_lora_to_model(self.model, r=self.params.lora_r, alpha=self.params.lora_alpha, dropout=self.params.lora_dropout)
             freeze_non_lora_parameters(self.model)
 
         # 显示可训练参数统计
@@ -225,6 +262,15 @@ class Trainer(object):
         trainable_count = sum(p.numel() for p in trainable)
         print(f"trainable: {trainable_count:,} / {total:,}")
         
+
+        # 打印所有可训练参数的详细信息
+        # print("\n=== Trainable Parameters ===")
+        # for name, param in self.model.named_parameters():
+        #     if param.requires_grad:
+        #         print(f"{name}: {param.shape} ({param.numel():,} params)")
+        # print("=" * 30)
+
+
         # 如果使用LoRA，优化器只训练可训练参数
         if self.params.use_lora:
             trainable_params = [p for p in self.model.parameters() if p.requires_grad]
@@ -550,7 +596,7 @@ class Trainer(object):
             torch.save(self.model.state_dict(), model_path)
             print("model save in " + model_path)
             if return_test_results:
-                path = self.params.results_dir + "/test_result.json"
+                path = self.params.results_dir + "test_result.json"
                 os.makedirs(self.params.results_dir, exist_ok=True)
                 # Create result dictionary
                 result = {
@@ -562,7 +608,7 @@ class Trainer(object):
                 }
                 with open(path, 'a') as f:
                     f.write(json.dumps(result) + '\n')
-    def train_for_binaryclass(self):
+    def train_for_binaryclass(self, return_test_results=False):
         acc_best = 0
         roc_auc_best = 0
         pr_auc_best = 0
@@ -780,6 +826,19 @@ class Trainer(object):
             model_path = self.params.model_dir + "/epoch{}_acc_{:.5f}_pr_{:.5f}_roc_{:.5f}.pth".format(best_f1_epoch, acc, pr_auc, roc_auc)
             torch.save(self.model.state_dict(), model_path)
             print("model save in " + model_path)
+            if return_test_results:
+                path = self.params.results_dir + "test_result.json"
+                os.makedirs(self.params.results_dir, exist_ok=True)
+                # Create result dictionary
+                result = {
+                    "dataset": self.params.downstream_dataset,
+                    "acc": float(acc),
+                    "pr_auc": float(pr_auc),
+                    "roc_auc": float(roc_auc),
+                    "subject": getattr(self.params, 'test_subj', None),  # if you have subject info
+                }
+                with open(path, 'a') as f:
+                    f.write(json.dumps(result) + '\n')
 
     def train_for_regression(self):
         corrcoef_best = 0

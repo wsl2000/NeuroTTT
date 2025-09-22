@@ -9,7 +9,7 @@ PRETRAINED_WEIGHTS="/work/projects/project02629/codes/B2T-TTT/CBraMod/pretrained
 MODEL_WEIGHTS_ROOT="./model_weights/BCIC2020-3/"
 
 SPLIT_CONFIG="/work/projects/project02629/codes/B2T-TTT/configs/speech_dataset_default.yaml"
-RESULTS_DIR="./results/CBraMod/speech/lora"
+RESULTS_DIR="./results/CBraMod/speech/lora/"
 
 for seed in 3407 8888 0 1 2 
 do
@@ -25,6 +25,9 @@ do
         --weight_decay 5e-2 \
         --dropout 0.1 \
         --use_lora True \
+        --lora_r 64 \
+        --lora_alpha 64 \
+        --lora_dropout 0.01 \
         --return_test_results True \
         --downstream_dataset BCIC2020-3 \
         --datasets_dir ${DATASET_PROCESSED_SPEECH} \

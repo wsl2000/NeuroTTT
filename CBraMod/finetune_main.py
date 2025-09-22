@@ -157,7 +157,7 @@ def main():
         data_loader = load_dataset.get_data_loader()
         model = model_for_stress.Model(params)
         t = Trainer(params, data_loader, model)
-        t.train_for_binaryclass()
+        t.train_for_binaryclass(return_test_results=params.return_test_results)
     elif params.downstream_dataset == 'TUEV':
         load_dataset = tuev_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader()
@@ -178,10 +178,6 @@ def main():
         t.train_for_multiclass()
     elif params.downstream_dataset == 'cueless':
         config = yaml.safe_load(open(params.split_config, "r"))
-        # TODO: update this
-        # config['test_split'][0], config['test_split'][1] = params.test_split, params.test_split
-        # config['val_split'][0] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
-        # config['val_split'][1] = params.test_split + 1 if params.test_split + 1 <= config['session_range'][1] else 1
         config = SplitConfig(**config)
         load_dataset = cueless_dataset.LoadDataset(params)
         data_loader = load_dataset.get_data_loader(config)
