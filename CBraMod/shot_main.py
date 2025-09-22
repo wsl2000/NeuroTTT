@@ -7,9 +7,10 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn import CrossEntropyLoss, BCEWithLogitsLoss, MSELoss
 from torch.utils.data import DataLoader
 from torch.optim import AdamW, SGD
-from sklearn.metrics import balanced_accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
+from sklearn.metrics import balanced_accuracy_score, f1_score, cohen_kappa_score, confusion_matrix, roc_auc_score, precision_recall_curve, auc  
 import json
 import time
 from datetime import datetime
@@ -37,13 +38,14 @@ def main():
     parser.add_argument('--seed', type=int, default=42, help='random seed')
     parser.add_argument('--downstream_dataset', type=str, default='BCIC2020-3',
                         help='name of the downstream dataset')
-    parser.add_argument('--exp_dir', type=str, default='./experiments', help='output directory')
+    parser.add_argument('--results_dir', type=str, default='./results/', help='output directory')
 
     # Training settings
     parser.add_argument('--epochs', type=int, default=50, help='number of training epochs')
     parser.add_argument('--batch_size', type=int, default=64, help='batch size')
     parser.add_argument('--lr', type=float, default=2e-4, help='learning rate')
     parser.add_argument('--weight_decay', type=float, default=1e-4, help='weight decay')
+    parser.add_argument('--dropout', type=float, default=0.5, help='dropout rate')
 
     # Data settings
     parser.add_argument('--datasets_dir', type=str, default='/work/projects/project02629/datasets/processed/BCIC2020-3/processed',
@@ -77,31 +79,38 @@ def main():
     setup_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     
-    exp_dir = Path(args.exp_dir)          # 比如 './experiments'
+    exp_dir = Path(args.results_dir)          # 比如 './experiments'
     exp_dir.mkdir(parents=True, exist_ok=True)   # 确保目录存在
 
     # 如果下游数据集是BCIC2020-3，设置正确的类别数（5 类）
     if args.downstream_dataset == 'BCIC2020-3':
         args.num_of_classes = 5
+        load_dataset = speech_dataset.LoadDataset(args)
+        model = model_for_speech.Model(args)
+    elif args.downstream_dataset == 'MentalArithmetic':
+        args.num_of_classes = 2
+        load_dataset = stress_dataset.LoadDataset(args)
+        model = model_for_stress.Model(args)
+    elif args.downstream_dataset == 'BCICIV2a':
+        args.num_of_classes = 4
+        load_dataset = bciciv2a_dataset.LoadDataset(args)
+        model = model_for_bciciv2a.Model(args)
 
     # 固定CUDA设备
     if device == "cuda":
         torch.cuda.set_device(args.cuda)
         torch.cuda.set_device(args.cuda)
 
-    # 准备数据集和模型
-    load_dataset = speech_dataset.LoadDataset(args)
-
     # 获取目标域的无标签训练集和有标签测试集
-    target_train_loader, target_test_loader = load_dataset.get_target_loaders()
+    data_loaders = load_dataset.get_data_loader()
+        
     
-
-    model = model_for_speech.Model(args)
     # 不加载预训练基础权重（直接用finetuned权重）
     model = model.cuda()
     #args.use_pretrained_weights = False
     # 加载微调后的模型参数
-    model.load_state_dict(torch.load(args.model_path, map_location=f'cuda:{args.cuda}'))
+    if args.model_path != "None":
+        model.load_state_dict(torch.load(args.model_path, map_location=f'cuda:{args.cuda}'))
     model.eval()  # 模型设为eval模式以禁用Dropout等
     print("Loaded model weights from", args.model_path)
 
@@ -167,19 +176,35 @@ def main():
 
         # 整域/整轮 Self-supervised PL 
         with torch.no_grad():
-            # 动态确定特征维度
-            first_batch = next(iter(target_train_loader)).to(device)
+             # 动态确定特征维度
+            first_batch = next(iter(data_loaders['train']))
+            if isinstance(first_batch, (list, tuple)):
+                first_batch = first_batch[0].to(device)  # 只取数据部分
+            else:
+                first_batch = first_batch.to(device)
             f0 = feature_extractor(first_batch)
             D  = f0.flatten(1).size(1)                    
 
             sum_w   = torch.zeros(args.num_of_classes, 1, device=device)
             sum_feat= torch.zeros(args.num_of_classes, D, device=device)
 
-            for batch in target_train_loader:
-                x = batch.to(device)
+            for batch in data_loaders['train']:
+                if isinstance(batch, (list, tuple)):
+                    x = batch[0].to(device)  # 只取数据，忽略标签
+                else:
+                    x = batch.to(device)
                 f = feature_extractor(x)
                 feat_vec = f.flatten(1)
-                p = F.softmax(classifier(f), dim=1)
+                logits = classifier(f)
+                
+                # 处理二分类情况：如果输出是1维的，转换为2维概率
+                if logits.dim() == 1:
+                    # 对于二分类，logits是单个值，应用sigmoid后转为2类概率
+                    probs_pos = torch.sigmoid(logits)  # 正类概率
+                    probs_neg = 1 - probs_pos  # 负类概率
+                    p = torch.stack([probs_neg, probs_pos], dim=1)  # [N, 2]
+                else:
+                    p = F.softmax(logits, dim=1)
 
                 for k in range(args.num_of_classes):
                     w = p[:, k].unsqueeze(1)          # [N,1]
@@ -191,8 +216,11 @@ def main():
             # 2) 最近质心 -> 伪标签（硬）
             all_feats  = []
             all_yhat   = []
-            for batch in target_train_loader:
-                x = batch.to(device)
+            for batch in data_loaders['train']:
+                if isinstance(batch, (list, tuple)):
+                    x = batch[0].to(device)  # 只取数据，忽略标签
+                else:
+                    x = batch.to(device)
                 f = feature_extractor(x)
                 feat_vec = f.flatten(1)                        # [N, D]
 
@@ -224,18 +252,32 @@ def main():
 
         feature_extractor.train()
             
-        for batch_idx, batch in enumerate(target_train_loader):
+        for batch_idx, batch in enumerate(data_loaders['train']):
         
             optimizer.zero_grad()
 
-            inputs = batch.to(device)
+            # 正确处理数据：只取数据部分，忽略标签
+            if isinstance(batch, (list, tuple)):
+                inputs = batch[0].to(device)  # 只取数据，忽略batch[1]（标签）
+            else:
+                inputs = batch.to(device)
             # 提取特征
             features = feature_extractor(inputs)
             
             # 分类预测
             logits = classifier(features)
- 
-            probabilities = F.softmax(logits, dim=1)
+            
+            # 处理二分类情况：如果输出是1维的，转换为2维概率
+            if logits.dim() == 1:
+                # 对于二分类，logits是单个值，应用sigmoid后转为2类概率
+                probs_pos = torch.sigmoid(logits)  # 正类概率
+                probs_neg = 1 - probs_pos  # 负类概率
+                probabilities = torch.stack([probs_neg, probs_pos], dim=1)  # [N, 2]
+                # 为了计算损失，我们需要将logits也转为2维
+                logits_2d = torch.stack([-logits, logits], dim=1)  # [N, 2]
+                logits = logits_2d
+            else:
+                probabilities = F.softmax(logits, dim=1)
             
             # 计算互信息损失
             cond_entropy = conditional_entropy(probabilities)
@@ -276,7 +318,8 @@ def main():
             pl_loss = F.cross_entropy(logits, pseudo_labels)
 
             # 总损失
-            total_loss = mi_loss + args.pl_weight * pl_loss
+            total_loss = mi_loss + args.pl_weight * pl_loss 
+            #+ args.pretext_weight_channel * loss
             
             # 反向传播
             total_loss.backward()
@@ -292,7 +335,7 @@ def main():
             if (batch_idx + 1) % args.log_interval == 0:
                 #conf_cov = conf_mask.float().mean().item() * 100
                 print(f"Epoch [{epoch}/{args.epochs}] "
-                        f"Batch [{batch_idx+1}/{len(target_train_loader)}] "
+                        f"Batch [{batch_idx+1}/{len(data_loaders['train'])}] "
                         f"Loss: {total_loss.item():.4f} "
                         f"MI: {mi_loss.item():.4f} "
                         f"PL: {pl_loss.item():.4f} ")
@@ -311,7 +354,7 @@ def main():
         
         # 定期评估
         if epoch % args.eval_interval == 0:
-            metrics = evaluate_model(feature_extractor, classifier, target_test_loader, device)
+            metrics = evaluate_model(feature_extractor, classifier, data_loaders['test'], device)
             accuracy = metrics['accuracy']
             print(f"Epoch {epoch} test results: {metrics}")
 
@@ -333,12 +376,12 @@ def main():
                 torch.save(best_model_state, save_path)
                 print(f"保存最佳模型 (准确率: {best_acc:.4f})")
 
-        train_stats.append(epoch_stats)
+        #  train_stats.append(epoch_stats)
 
     # 保存训练统计
-    output_path = exp_dir / 'train_stats.json' 
-    with open(output_path, 'w') as f:
-        json.dump(train_stats, f, indent=2)
+    # output_path = exp_dir / 'train_stats.json' 
+    # with open(output_path, 'w') as f:
+    #     json.dump(train_stats, f, indent=2)
     
 
 
@@ -347,7 +390,7 @@ def main():
         feature_extractor.load_state_dict(best_model_state['feature_extractor'])
         classifier.load_state_dict(best_model_state['classifier'])
 
-    final_metrics = evaluate_model(feature_extractor, classifier, target_test_loader, device)
+    final_metrics = evaluate_model(feature_extractor, classifier, data_loaders['test'], device)
     final_accuracy = final_metrics['accuracy']
 
     
@@ -369,6 +412,8 @@ def main():
                 'balanced_accuracy': final_metrics['balanced_accuracy'],
                 'f1_score': final_metrics['f1_score'],
                 'cohen_kappa': final_metrics['cohen_kappa'],
+                'roc_auc': final_metrics['roc_auc'],
+                'pr_auc': final_metrics['pr_auc'],
                 'mean_confidence': final_metrics['mean_confidence'],
                 'confusion_matrix': final_metrics['confusion_matrix']
             }
@@ -376,8 +421,8 @@ def main():
 
     results_serializable = convert(results)
 
-    results_path =  exp_dir / 'final_results.json'
-    with open(results_path, 'w') as f:
+    results_path =  exp_dir / 'test_results.json'
+    with open(results_path, 'a') as f:
         json.dump(results_serializable, f, indent=2)
 
     # Print final result summary
@@ -443,7 +488,7 @@ def evaluate_model(feature_extractor, classifier, data_loader, device):
     feature_extractor.eval()
     classifier.eval()
 
-    all_predictions, all_labels, all_confidences = [], [], []
+    all_predictions, all_labels, all_confidences, all_scores = [], [], [], []
 
     with torch.no_grad():
         for batch in data_loader:
@@ -451,23 +496,41 @@ def evaluate_model(feature_extractor, classifier, data_loader, device):
 
             features = feature_extractor(inputs)
             logits   = classifier(features)
-            probs    = F.softmax(logits, dim=1)
+            
+            # 处理二分类输出（logits是1维的）
+            if logits.dim() == 1:
+                # 对于二分类，将1维logits转换为2维概率
+                probs_class1 = torch.sigmoid(logits)  # 使用sigmoid而不是softmax
+                probs_class0 = 1 - probs_class1
+                probs = torch.stack([probs_class0, probs_class1], dim=1)  # [batch_size, 2]
+            else:
+                probs = F.softmax(logits, dim=1)
 
             conf, preds = probs.max(dim=1)
 
             all_predictions.extend(preds.detach().cpu().numpy())
             all_labels.extend(labels.detach().cpu().numpy())
             all_confidences.extend(conf.detach().cpu().numpy())
+            if logits.dim() == 1:
+                all_scores.extend(probs_class1.detach().cpu().numpy())
 
     # 计算指标
     all_predictions = np.array(all_predictions)
     all_labels = np.array(all_labels)
     all_confidences = np.array(all_confidences)
+    all_scores = np.array(all_scores)
+
+    roc_auc = None
+    pr_auc = None
 
     accuracy = float(np.mean(all_predictions == all_labels))
     balanced_acc = float(balanced_accuracy_score(all_labels, all_predictions))
     f1 = float(f1_score(all_labels, all_predictions, average='weighted'))
     kappa = float(cohen_kappa_score(all_labels, all_predictions))
+    if len(all_scores) > 0:
+        roc_auc = roc_auc_score(all_labels, all_scores)
+        precision, recall, thresholds = precision_recall_curve(all_labels, all_scores, pos_label=1)
+        pr_auc = auc(recall, precision)
     cm = confusion_matrix(all_labels, all_predictions).tolist()
 
     metrics = {
@@ -475,6 +538,8 @@ def evaluate_model(feature_extractor, classifier, data_loader, device):
         'balanced_accuracy': balanced_acc,
         'f1_score': f1,
         'cohen_kappa': kappa,
+        'roc_auc': roc_auc,
+        'pr_auc': pr_auc,
         'mean_confidence': float(all_confidences.mean()),
         'confusion_matrix': cm,
     }
