@@ -1,0 +1,3 @@
+[submodule "LaBraM_TTT"]
+	path = LaBraM_TTT
+	url = https://github.com/wsl2000/LaBraM_TTT.git
