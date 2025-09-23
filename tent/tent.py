@@ -23,12 +23,12 @@ class Tent(nn.Module):
         self.model_state, self.optimizer_state = \
             copy_model_and_optimizer(self.model, self.optimizer)
 
-    def forward(self, x):
+    def forward(self, x, *args, **kwargs):
         if self.episodic:
             self.reset()
 
         for _ in range(self.steps):
-            outputs = forward_and_adapt(x, self.model, self.optimizer)
+            outputs = forward_and_adapt(x, self.model, self.optimizer, *args, **kwargs)
 
         return outputs
 
@@ -52,13 +52,13 @@ def binary_entropy(x: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
 
 
 @torch.enable_grad()  # ensure grads in possible no grad context for testing
-def forward_and_adapt(x, model, optimizer):
+def forward_and_adapt(x, model, optimizer, *args, **kwargs):
     """Forward and adapt model on batch of data.
 
     Measure entropy of the model prediction, take gradients, and update params.
     """
     # forward
-    outputs = model(x)
+    outputs = model(x, *args, **kwargs)
     # adapt
     if len(outputs.shape) == 2:
         loss = softmax_entropy(outputs).mean(0)
@@ -113,12 +113,16 @@ def configure_model(model):
     model.requires_grad_(False)
     # configure norm for tent updates: enable grad + force batch statisics
     for m in model.modules():
-        if isinstance(m, nn.BatchNorm2d) or isinstance(m, nn.LayerNorm):
-            m.requires_grad_(True)
-            # force use of batch stats in train and eval modes
-            m.track_running_stats = False
-            m.running_mean = None
-            m.running_var = None
+        name = type(m).__name__
+        if "Norm" in name:
+            if isinstance(m, nn.BatchNorm2d) or isinstance(m, nn.LayerNorm) or isinstance(m, nn.GroupNorm):
+                m.requires_grad_(True)
+                # force use of batch stats in train and eval modes
+                m.track_running_stats = False
+                m.running_mean = None
+                m.running_var = None
+            else:
+                raise ValueError(f"Unsupported norm module: {name}")
     return model
 
 
@@ -138,4 +142,5 @@ def check_model(model):
                                "check which require grad"
     has_bn = any([isinstance(m, nn.BatchNorm2d) for m in model.modules()])
     has_ln = any([isinstance(m, nn.LayerNorm) for m in model.modules()])
-    assert has_bn or has_ln, "tent needs normalization for its optimization"
+    has_gn = any([isinstance(m, nn.GroupNorm) for m in model.modules()])
+    assert has_bn or has_ln or has_gn, "tent needs normalization for its optimization"

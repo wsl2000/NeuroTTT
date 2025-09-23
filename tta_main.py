@@ -61,7 +61,7 @@ def setup_tent(model, args):
     model = tent.configure_model(model)
     params, param_names = tent.collect_params(model)
     optimizer = setup_optimizer(params, args)
-    tent_model = tent.Tent(model, optimizer, steps=args.steps)
+    tent_model = tent.Tent(model, optimizer, steps=args.steps, episodic=args.episodic)
     tent.check_model(tent_model)
     logger.info(f"model for adaptation: %s", model)
     logger.info(f"params for adaptation: %s", param_names)
