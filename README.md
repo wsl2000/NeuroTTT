@@ -46,7 +46,7 @@ deactivate
 
 ## 👇 Pretrain
 
-Here we use CBraMod as the example. The original CBraMod repository is here: [CBraMod]https://github.com/wjq-learning/CBraMod.
+Here we use CBraMod as the example. The original CBraMod repository is here: [CBraMod](https://github.com/wjq-learning/CBraMod).
 
 ## ✏ Finetune
 
