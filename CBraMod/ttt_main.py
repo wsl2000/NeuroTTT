@@ -8,9 +8,9 @@ import torch.nn.functional as F
 from sklearn.metrics import balanced_accuracy_score, f1_score, cohen_kappa_score, confusion_matrix
 
 # 引入所需的数据集加载模块和模型模块
-from datasets import speech_dataset, stress_dataset
+from datasets import speech_dataset, stress_dataset, bciciv2a_dataset
 from datasets.config import SplitConfig
-from models import model_for_speech, model_for_stress
+from models import model_for_speech, model_for_stress, model_for_bciciv2a
 
 def str2bool(v):
     return v.lower() in ('yes', 'true', 't', 'y', '1')
@@ -37,7 +37,7 @@ if __name__ == "__main__":
     parser.add_argument('--ttt_lr', type=float, default=1e-4, help='learning rate for test-time training step')
     parser.add_argument('--ttt_steps', type=int, default=1,
                         help='Number of Test-Time Training self-supervised update steps per test sample (default: 1).')
-    parser.add_argument('--pretext', type=str, default='all', help='self-supervised task(s) for TTT [none, band, channel, all]')
+    parser.add_argument('--pretext', type=str, default='all', help='self-supervised task(s) for TTT [none, band, channel, temporal, all]')
     parser.add_argument('--online', type=str2bool, default=False, help='whether to use online (cumulative) adaptation across test samples')
     parser.add_argument('--pretext_weight_band', type=float, default=0.1)
     parser.add_argument('--pretext_weight_amp', type=float, default=0.6)
@@ -70,6 +70,11 @@ if __name__ == "__main__":
         load_dataset = speech_dataset.LoadDataset(args)
         data_loader = load_dataset.get_data_loader(config)
         model = model_for_speech.Model(args)
+    elif args.downstream_dataset == 'BCIC-IV-2a':
+        # BCIC-IV-2a 不需要 SplitConfig，直接加载数据集
+        load_dataset = bciciv2a_dataset.LoadDataset(args)
+        data_loader = load_dataset.get_data_loader()
+        model = model_for_bciciv2a.Model(args)
     else:
         raise ValueError(f"Dataset {args.downstream_dataset} not supported in TTT")
 
@@ -98,8 +103,10 @@ if __name__ == "__main__":
     elif args.pretext == 'all':
         if args.downstream_dataset == 'MentalArithmetic':
             task_list = ['band', 'channel']  # MentalArithmetic只支持band和channel
-        else:
-            task_list = ['band', 'amp', 'phase']
+        elif args.downstream_dataset == 'BCIC2020-3':
+            task_list = ['band', 'amp']
+        elif args.downstream_dataset == 'BCIC-IV-2a':
+            task_list = ['band', 'temporal']  # BCIC-IV-2a支持band和temporal
     else:
         task_list = [args.pretext]
 
@@ -165,6 +172,20 @@ if __name__ == "__main__":
                 channel_feats_flat = channel_feats.view(b, -1)
                 channel_logits = model.channel.classifier(channel_feats_flat)
                 loss = F.cross_entropy(channel_logits, channel_label)
+            elif args.pretext == 'temporal':
+                # Temporal任务
+                xr = torch.zeros_like(x_flat)
+                temporal_labels = []
+                for i in range(b):
+                    xr_i, lbl = model.temporal.rearrange_or_not(x_flat[i].unsqueeze(0))
+                    xr[i] = xr_i
+                    temporal_labels.append(lbl)
+                temporal_labels = torch.tensor(temporal_labels, device=x.device).long()
+                
+                feats_temporal = model.backbone(xr.view(b, ch, seg, pts))
+                temporal_feats = feats_temporal.mean(dim=1).view(b, -1)
+                temporal_logits = model.temporal.classifier(temporal_feats)
+                loss = F.cross_entropy(temporal_logits, temporal_labels)
             elif args.pretext == 'all':
                 if args.downstream_dataset == 'MentalArithmetic':
                     # Band任务
@@ -189,8 +210,8 @@ if __name__ == "__main__":
                     # 总损失
                     loss = (args.pretext_weight_band * loss_band + 
                             args.pretext_weight_channel * loss_channel)
-                else:
-                    # BCIC2020-3的处理保持原样
+                elif args.downstream_dataset == 'BCIC2020-3':
+                    # Band任务
                     sfreq_tensor = torch.tensor([200], device=x.device)
                     fx, band_idx = model.band.reject_band(x_flat, sfreq_tensor)
                     band_label = torch.tensor([band_idx], device=x.device).long()
@@ -200,6 +221,7 @@ if __name__ == "__main__":
                     band_logits = model.band.classifier(band_feats_flat)
                     loss_band = F.cross_entropy(band_logits, band_label)
                     
+                    # Amp任务
                     x_scaled, scale_label = model.amp.scale_amp(x_flat)
                     amp_label = torch.tensor([scale_label], device=x.device).long()
                     feats = model.backbone(x_scaled.view(b, ch, seg, pts))
@@ -210,6 +232,34 @@ if __name__ == "__main__":
                     
                     loss = (args.pretext_weight_band * loss_band +
                             args.pretext_weight_amp * loss_amp)
+                elif args.downstream_dataset == 'BCIC-IV-2a':
+                    # Band任务
+                    sfreq_tensor = torch.tensor([200], device=x.device)
+                    fx, band_idx = model.band.reject_band(x_flat, sfreq_tensor)
+                    band_label = torch.tensor([band_idx], device=x.device).long()
+                    feats_band = model.backbone(fx.view(b, ch, seg, pts))
+                    band_feats = feats_band.mean(dim=1)
+                    band_feats_flat = band_feats.view(b, -1)
+                    band_logits = model.band.classifier(band_feats_flat)
+                    loss_band = F.cross_entropy(band_logits, band_label)
+                    
+                    # Temporal任务
+                    xr = torch.zeros_like(x_flat)
+                    temporal_labels = []
+                    for i in range(b):
+                        xr_i, lbl = model.temporal.rearrange_or_not(x_flat[i].unsqueeze(0))
+                        xr[i] = xr_i
+                        temporal_labels.append(lbl)
+                    temporal_labels = torch.tensor(temporal_labels, device=x.device).long()
+
+                    feats_temporal = model.backbone(xr.view(b, ch, seg, pts))
+                    temporal_feats = feats_temporal.mean(dim=1).view(b, -1)
+                    temporal_logits = model.temporal.classifier(temporal_feats)
+                    loss_temporal = F.cross_entropy(temporal_logits, temporal_labels)
+                    
+                    # 总损失
+                    loss = (args.pretext_weight_band * loss_band +
+                            args.pretext_weight_temporal * loss_temporal)
             else:
                 # 未指定已知的自监督任务，跳过
                 continue
