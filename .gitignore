@@ -5,3 +5,4 @@
 model_weights/
 checkpoints/
 *log
+.vscode/

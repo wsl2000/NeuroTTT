@@ -5,12 +5,8 @@ source .venv/bin/activate
 uv pip update
 # uv pip install -r tent/requirements.txt
 uv pip install -r CBraMod/requirements.txt
-uv pip install -r BIOT/requirements.txt
-uv pip install -r the-brains-bitter-lesson/requirements.txt
 uv pip install -e CBraMod
 uv pip install -e tent
-uv pip install -e the-brains-bitter-lesson
-uv pip install -e BIOT
 
 # fix numpy version bugs
 uv pip install --upgrade numpy pandas scipy scikit-learn
