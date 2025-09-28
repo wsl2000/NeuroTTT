@@ -38,6 +38,20 @@ The framework integrates multiple state-of-the-art components:
     | 🔗&nbsp;<a href="#-citation">Citation</a>
 </p>
 
+
+## 🔗 Citation
+
+If you use NeuroTTT in your research, please cite:
+
+```bibtex
+@article{neurottt2024,
+  title={NeuroTTT: Bridging Pretrain–Downstream Task Misalignment in EEG Foundation Models via Test-Time Training},
+  author={Your Name and Collaborators},
+  journal={arXiv preprint arXiv:XXXX.XXXXX},
+  year={2024}
+}
+```
+
 ## ✨ Key Features
 
 - **🧠 Foundation Model Integration**: Built on CBraMod, a state-of-the-art EEG foundation model
@@ -302,71 +316,13 @@ Key parameters for model configuration:
 - **`pretext`**: Pretext task selection
 - **`pretext_weight_*`**: Weights for different pretext tasks
 
-## 🔬 Research & Development
-
-### Extending NeuroTTT
-
-1. **Adding New Datasets**: Implement dataset loaders in `CBraMod/datasets/`
-2. **Custom Pretext Tasks**: Add new pretext tasks in `CBraMod/models/`
-3. **Novel Adaptation Methods**: Extend test-time adaptation in `tent/`
-
 ### Experimental Scripts
 
 - **`CBraMod/shot_main.py`**: Few-shot learning experiments
 - **`CBraMod/quick_example.py`**: Quick testing and validation
-
-## 📈 Performance
-
-NeuroTTT demonstrates significant improvements across multiple EEG datasets:
-
-- **BCIC2020-3**: X% improvement in classification accuracy
-- **MentalArithmetic**: Y% improvement in binary classification
-- **BCIC-IV-2a**: Z% improvement in motor imagery classification
-
-*Detailed results will be available in our upcoming paper.*
-
-## 🤝 Contributing
-
-We welcome contributions! Please see our contributing guidelines:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
 ## 🙏 Acknowledgments
 
 - **CBraMod**: Original implementation by [wjq-learning](https://github.com/wjq-learning/CBraMod)
 - **Tent**: Original implementation from [ICLR 2021 paper](https://openreview.net/forum?id=uXl3bZLkr3c)
 - All dataset providers and the EEG research community
-
-## 🔗 Citation
-
-If you use NeuroTTT in your research, please cite:
-
-```bibtex
-@article{neurottt2024,
-  title={NeuroTTT: Bridging Pretrain–Downstream Task Misalignment in EEG Foundation Models via Test-Time Training},
-  author={Your Name and Collaborators},
-  journal={arXiv preprint arXiv:XXXX.XXXXX},
-  year={2024}
-}
-```
-
-## 📞 Contact
-
-For questions and support:
-- 📧 Email: [your.email@domain.com](mailto:your.email@domain.com)
-- 🐛 Issues: [GitHub Issues](https://github.com/your-username/NeuroTTT/issues)
-- 💬 Discussions: [GitHub Discussions](https://github.com/your-username/NeuroTTT/discussions)
-
----
-
-<div align="center">
-Made with ❤️ for the EEG research community
-</div>
