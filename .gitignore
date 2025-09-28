@@ -5,4 +5,3 @@
 model_weights/
 checkpoints/
 *log
-*png
