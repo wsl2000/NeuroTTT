@@ -1,9 +1,0 @@
-torch
-numpy
-linear_attention_transformer
-einops
-pytorch_lightning==1.9
-tqdm
-pyhealth
-tensorboardX
-tensorboard
