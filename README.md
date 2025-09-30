@@ -59,7 +59,7 @@ If you use NeuroTTT in your research, please cite:
 - **🎯 Multiple Pretext Tasks**: Band filtering, temporal ordering, channel masking, phase prediction
 - **📊 Comprehensive Dataset Support**: Multiple EEG datasets across three domains
 - **⚡ Efficient Implementation**: Optimized for both research and practical applications
-- **🔧 Flexible Configuration**: YAML-based configuration system for easy experimentation
+- **🔧 Flexible Configuration**: UV-based configuration system for easy experimentation
 
 ## 🔨 Installation
 
@@ -78,7 +78,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 2. **Clone the repository**:
 ```bash
-git clone https://github.com/your-username/NeuroTTT.git
+git clone https://github.com/wsl2000/NeuroTTT.git
 cd NeuroTTT
 ```
 
@@ -98,6 +98,11 @@ source .venv/bin/activate
 ### Fine-tuning Example
 
 ```python
+DATASET_PROCESSED_SPEECH="${DATASET_PROCESSED_ROOT}BCIC2020-3/"
+PRETRAINED_WEIGHTS="./CBraMod/pretrained_weights/pretrained_weights.pth"
+MODEL_WEIGHTS_ROOT="./model_weights/BCIC2020-3/"
+SPLIT_CONFIG="./configs/speech_dataset_default.yaml"
+
 # Fine-tune on BCIC2020-3 dataset
 python CBraMod/finetune_main.py \
     --epochs 50 \
