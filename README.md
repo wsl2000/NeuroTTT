@@ -57,7 +57,7 @@ If you use NeuroTTT in your research, please cite:
 - **🧠 Foundation Model Integration**: Built on CBraMod, a state-of-the-art EEG foundation model
 - **🔄 Test-Time Training**: Self-supervised adaptation during inference without labeled data
 - **🎯 Multiple Pretext Tasks**: Band filtering, temporal ordering, channel masking, phase prediction
-- **📊 Comprehensive Dataset Support**: 15+ EEG datasets across different domains
+- **📊 Comprehensive Dataset Support**: Multiple EEG datasets across three domains
 - **⚡ Efficient Implementation**: Optimized for both research and practical applications
 - **🔧 Flexible Configuration**: YAML-based configuration system for easy experimentation
 
@@ -92,49 +92,8 @@ bash init_env.sh
 source .venv/bin/activate
 ```
 
-### Manual Installation
-
-If you prefer manual installation:
-
-```bash
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate
-
-# Install dependencies
-pip install -r CBraMod/requirements.txt
-pip install -r tent/requirements.txt
-
-# Install packages in development mode
-pip install -e CBraMod
-pip install -e tent
-```
 
 ## 🚀 Quick Start
-
-### Basic Usage
-
-```python
-import torch
-from CBraMod.models.cbramod import CBraMod
-from CBraMod.models.model_for_speech import Model
-
-# Load pretrained CBraMod
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-model = CBraMod().to(device)
-
-# Load pretrained weights
-checkpoint = torch.load('CBraMod/pretrained_weights/pretrained_weights.pth', map_location=device)
-model.load_state_dict(checkpoint)
-
-# Example EEG data (batch_size, channels, time_segments, points_per_patch)
-eeg_data = torch.randn(8, 22, 4, 200).to(device)
-
-# Extract features
-with torch.no_grad():
-    features = model(eeg_data)
-    print(f"Feature shape: {features.shape}")
-```
 
 ### Fine-tuning Example
 
@@ -146,23 +105,29 @@ python CBraMod/finetune_main.py \
     --seed 8888 \
     --batch_size 64 \
     --lr 5e-4 \
+    --split_config ${SPLIT_CONFIG} \
+    --multi_lr 0 \
+    --weight_decay 5e-2 \
+    --dropout 0.1 \
+    \
     --downstream_dataset BCIC2020-3 \
-    --datasets_dir /path/to/processed/data \
+    --datasets_dir ${DATASET_PROCESSED_SPEECH} \
     --num_of_classes 5 \
-    --model_dir ./model_weights/BCIC2020-3/ \
+    --model_dir ${MODEL_WEIGHTS_ROOT} \
     --use_pretrained_weights True \
-    --foundation_dir ./CBraMod/pretrained_weights/pretrained_weights.pth \
-    --split_config ./configs/speech_dataset_default.yaml \
+    --foundation_dir ${PRETRAINED_WEIGHTS} \
+    --classifier all_patch_reps \
     --pretext none
 ```
 
 ## 📊 Supported Datasets
 
-NeuroTTT supports a comprehensive range of EEG datasets:
+NeuroTTT provides built-in support for three EEG datasets. You can extend it to additional datasets, and we’ve retained CBraMod’s original dataset support for convenience:
 
-### Brain-Computer Interface (BCI)
+### NeuroTTT
+- **BCIC2020-3**: Imagined Speech Classification (5 classes)
 - **BCIC-IV-2a**: Motor imagery classification (4 classes)
-- **BCIC2020-3**: Speech imagery classification (5 classes)
+- **MentalArithmetic**: Mental workload (binary classification)
 
 ### Clinical Applications
 - **CHB-MIT**: Seizure detection (binary classification)
@@ -173,33 +138,15 @@ NeuroTTT supports a comprehensive range of EEG datasets:
 ### Cognitive & Emotional States
 - **SEED-V**: Emotion recognition (5 emotions)
 - **SEED-VIG**: Vigilance estimation (regression)
-- **MentalArithmetic**: Mental workload (binary classification)
 - **Faced**: Face processing (multi-class)
 - **Mumtaz2016**: Mental state classification (binary)
 
-### Speech & Language
-- **Cueless**: Word prediction tasks
-- **Speech Dataset**: Speech-related EEG analysis
-
 ### Stress & Workload
 - **Stress Dataset**: Stress level classification
-- **Chisco**: Cognitive load assessment
 
 ## 🏋️ Training
 
-### 1. Pretraining
-
-Train the CBraMod foundation model on large-scale EEG data:
-
-```bash
-python CBraMod/pretrain_main.py \
-    --epochs 100 \
-    --batch_size 128 \
-    --lr 1e-4 \
-    --dataset_dir /path/to/pretraining/data
-```
-
-### 2. Fine-tuning with Pretext Tasks
+### 1. Fine-tuning with Pretext Tasks
 
 Fine-tune with self-supervised pretext tasks:
 
@@ -284,7 +231,6 @@ NeuroTTT/
 │   └── cifar10c.py            # Example usage
 ├── configs/                    # Configuration files
 │   ├── speech_dataset_default.yaml
-│   ├── cueless_dataset_default.yaml
 │   └── ...
 ├── figure/                     # Figures and diagrams
 ├── init_env.sh                # Environment setup script
@@ -316,10 +262,6 @@ Key parameters for model configuration:
 - **`pretext`**: Pretext task selection
 - **`pretext_weight_*`**: Weights for different pretext tasks
 
-### Experimental Scripts
-
-- **`CBraMod/shot_main.py`**: Few-shot learning experiments
-- **`CBraMod/quick_example.py`**: Quick testing and validation
 
 ## 🙏 Acknowledgments
 
