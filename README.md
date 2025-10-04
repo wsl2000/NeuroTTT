@@ -44,11 +44,14 @@ The framework integrates multiple state-of-the-art components:
 If you use NeuroTTT in your research, please cite:
 
 ```bibtex
-@article{neurottt2024,
-  title={NeuroTTT: Bridging Pretrain–Downstream Task Misalignment in EEG Foundation Models via Test-Time Training},
-  author={Your Name and Collaborators},
-  journal={arXiv preprint arXiv:XXXX.XXXXX},
-  year={2024}
+@misc{neurottt2025,
+      title={NeuroTTT: Bridging Pretraining-Downstream Task Misalignment in EEG Foundation Models via Test-Time Training}, 
+      author={Suli Wang and Yangshen Deng and Zhenghua Bao and Xinyu Zhan and Yiqun Duan},
+      year={2025},
+      eprint={2509.26301},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2509.26301}, 
 }
 ```
 
